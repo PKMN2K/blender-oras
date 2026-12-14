@@ -21,7 +21,7 @@ def _fit(samples, end, rotation):
 
 
 class BCHSlots:
-    def __init__(self, src):
+    def __init__(self, src, table=8):
         if len(src) < 68 or src[:5] != b'BCH\0\x21' or src[64] & 2:
             raise ValueError("Choose an uninitialized ORAS BCH v33")
         self.header = src[:68]
@@ -36,9 +36,9 @@ class BCHSlots:
             blocks.append(src[start:start + size])
         self.content, self.strings, self.commands, self.raw, self.ext, relocs = blocks
         self.relocs = [r[0] for r in iter_unpack('<I', relocs)]
-        self.entries, self.count = unpack_from('<II', self.content, 8 * 12)
+        self.entries, self.count = unpack_from('<II', self.content, table * 12)
         if not 1 <= self.count <= 65535 or self.entries + self.count * 4 > len(self.content):
-            raise ValueError("No valid skeletal animation table in this BCH")
+            raise ValueError("No valid animation table of this kind in the BCH")
 
     def _name(self, at):
         end = self.strings.find(b'\0', at)

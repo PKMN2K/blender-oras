@@ -7,6 +7,7 @@
 from collections import defaultdict
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+import json
 import os
 import re
 
@@ -18,7 +19,7 @@ from . import bch, game_motion, geometry, gf1, motion, slots, texture
 
 MESH_MODES = {'COMBINED', 'MODEL', 'PC', 'MM'}
 TEX_MODES = {'COMBINED', 'TEXTURES', 'PT', 'MM'}
-MOTION_MODES = {'ANIMATIONS', 'TEMPLATE', 'GF1', 'MM'}
+MOTION_MODES = {'MATERIAL', 'MAT_REPLACE', 'ANIMATIONS', 'TEMPLATE', 'GF1', 'MM'}
 
 
 def _label(text):
@@ -44,6 +45,9 @@ def _material_source(mat):
     if not mat or not mat.use_nodes or not mat.node_tree:
         return None, fallback
     nodes = mat.node_tree.nodes
+    if mat.get('oras_preview'):
+        node = next((n for n in nodes if n.type == 'TEX_IMAGE' and n.get('oras_unit') == 0), None)
+        return node if node and node.image else None, fallback
     bsdf = next((node for node in nodes if node.type == 'BSDF_PRINCIPLED' and
                  any(link.to_node.type == 'OUTPUT_MATERIAL' and link.to_node.is_active_output
                      for link in node.outputs[0].links)), None)
@@ -109,6 +113,18 @@ class Materials:
         material = bch.Material(name, base, wrap, bool(node and node.interpolation == 'Closest'), self.op.cutout)
         if source:
             material.shader = mat['oras_shader']
+            material.tev = json.loads(mat.get('oras_tev', '{}'))
+            colors = json.loads(mat.get('oras_colors', '{}'))
+            if material.tev:
+                stages = material.tev.get('stages', ())
+                words = [material.tev.get(k) for k in ('update', 'constants', 'buffer', 'alpha')]
+                if (len(stages) != 6 or any(len(row) != 5 for row in stages) or
+                        any(type(v) is not int or not 0 <= v <= 0xFFFFFFFF
+                            for v in words + [x for row in stages for x in row])):
+                    raise ValueError(f"Invalid PICA material settings on '{name}'")
+            if colors:
+                material.colors = tuple(sum(round(v * 255) << (8 * i) for i, v in enumerate(colors[str(k)]))
+                                        for k in (7, 8, 9, 10, 11, 1, 2, 3, 4, 5, 6, 18))
             material.uv = tuple(mat['oras_uv'])
             material.wraps = tuple(mat['oras_wrap'])
             material.cutout = bool(mat.get('oras_cutout'))
@@ -120,6 +136,12 @@ class Materials:
                 if tex:
                     extra[i - 1] = self._texture(tex.image, color, name, tex['oras_name'])
             material.extra = tuple(extra)
+        if mat and mat.get('oras_preview'):
+            for swap in mat.node_tree.nodes:
+                if swap.type == 'TEX_IMAGE' and 'oras_swap' in swap:
+                    texname = self._texture(swap.image, color, name, swap['oras_name'])
+                    if texname != swap['oras_name']:
+                        raise ValueError("Choose unique ASCII texture names for animated swaps")
         self.scene.materials.append(material)
         return idx
 
@@ -241,6 +263,9 @@ def collect(context, op, warnings):
 
 
 def build(asset, op, warnings, template=None):
+    if op.output == 'MAT_REPLACE':
+        from .companions import replace
+        return replace(template, asset.material_clips, op.motion_slot, op.fit_duration)
     if op.output == 'PC':
         return gf1.container(b'PC', [bch.encode(asset, 'MODEL')])
     if op.output == 'PT':
@@ -252,8 +277,11 @@ def build(asset, op, warnings, template=None):
             return slots.BCHSlots(template).patch(asset.clips, op.motion_slot, op.fit_duration, warnings)
         data = game_motion.export(asset, warnings, template, op.motion_slot, op.fit_duration)
         if op.output == 'MM':
-            return gf1.container(b'MM', [bch.encode(bch.Scene(
-                asset.name, asset.shader, asset.bones, asset.materials, asset.meshes, asset.textures)), data])
+            parts = [bch.encode(bch.Scene(
+                asset.name, asset.shader, asset.bones, asset.materials, asset.meshes, asset.textures)), data]
+            if asset.material_clips:
+                parts.append(bch.encode(asset, 'MATERIAL'))
+            return gf1.container(b'MM', parts)
         return data
     return bch.encode(asset, op.output)
 
@@ -267,17 +295,26 @@ def save(context, op):
     if bpy.data.filepath and dst.resolve() == Path(bpy.data.filepath).resolve():
         raise ValueError("Choose a separate output file")
     template = None
-    if op.output == 'TEMPLATE':
+    if op.output in {'TEMPLATE', 'MAT_REPLACE', 'PRESERVE'}:
         if not op.template_file:
             raise ValueError("Choose the original BCH, BS, PB, PK, MM or raw motion pack")
         src = Path(bpy.path.abspath(op.template_file))
         if dst.resolve() == src.resolve() or (dst.exists() and dst.samefile(src)):
-            raise ValueError("Choose a different output path to preserve the original motion pack")
+            raise ValueError("Choose a different output path to preserve the original file")
+        if src.stat().st_size > 128 * 1024 * 1024:
+            raise ValueError("Choose an extracted asset of at most 128 MiB")
         template = src.read_bytes()
-        slots.inspect(template, op.motion_slot)
+        if op.output == 'TEMPLATE':
+            slots.inspect(template, op.motion_slot)
     warnings = set()
-    scene = collect(context, op, warnings)
-    data = build(scene, op, warnings, template)
+    if op.output == 'PRESERVE':
+        from . import preserve
+        count, data = preserve.patch(template, _selection(context, op)[0])
+        op.report({'INFO'}, f"Kept original model data and updated {count} bind positions")
+        scene = None
+    else:
+        scene = collect(context, op, warnings)
+        data = build(scene, op, warnings, template)
     temp = None
     try:
         with NamedTemporaryFile(dir=dst.parent, delete=False) as out:
@@ -289,6 +326,9 @@ def save(context, op):
             os.unlink(temp)
     for warning in sorted(warnings):
         op.report({'WARNING'}, warning)
+    if scene is None:
+        op.report({'INFO'}, f"Saved {dst.name} · {len(data):,} bytes")
+        return
     total = sum(len(m.indices) // 3 for m in scene.meshes)
     op.report({'INFO'}, f"Exported {dst.name} · {total} triangles · {len(scene.textures)} textures · "
-              f"{len(scene.clips)} clips · {len(data):,} bytes")
+              f"{len(scene.clips)} skeletal · {len(scene.material_clips)} material · {len(data):,} bytes")

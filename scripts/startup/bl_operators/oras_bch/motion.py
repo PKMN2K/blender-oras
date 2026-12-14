@@ -79,6 +79,10 @@ def actions(context, rig, mode, match):
         return [(active, list(active.slots).index(slot) if slot else None)]
     if mode != 'ALL':
         return []
+    from .material_action import path, properties
+    channels = {path(key) for key in properties(rig)}
+    if 'Expression' in rig:
+        channels.add(path('Expression'))
     prefixes = {bone.path_from_id() for bone in rig.pose.bones}
     result = []
     for action in sorted(bpy.data.actions, key=lambda a: a.name.casefold()):
@@ -87,7 +91,7 @@ def actions(context, rig, mode, match):
         candidates = []
         for index, paths in _slots(action):
             names = {p.rsplit('"]', 1)[0] + '"]' for p in paths if p.startswith('pose.bones["')}
-            if names and names <= prefixes:
+            if (names and names <= prefixes) or (not names and channels.intersection(paths)):
                 candidates.append(index)
         if len(candidates) > 1:
             raise ValueError(f"Multiple rig slots in '{action.name}'. Choose Active Action with the intended slot")
@@ -207,9 +211,23 @@ def bake(context, rig, asset, options, make_name):
             if options.clip_name and len(choices) == 1:
                 name = options.clip_name
             loop = bool(action and action.use_cyclic) if options.loop == 'AUTO' else options.loop == 'LOOP'
-            with _sample_rig(context, rig, action, slot) as target:
-                clip = _bake(context, target, asset.bones, options.global_scale, start, end,
-                             make_name(name), loop)
-            asset.clips.append(clip)
+            label = make_name(name)
+            only = options.output in {'MATERIAL', 'MAT_REPLACE'}
+            samples = max(1, round((end - start) * FPS * scene.render.fps_base / scene.render.fps)) + 1
+            if samples > 16384:
+                raise ValueError("Shorten the Action or split it into multiple clips")
+            if not only:
+                with _sample_rig(context, rig, action, slot) as target:
+                    clip = _bake(context, target, asset.bones, options.global_scale, start, end, label, loop)
+                asset.clips.append(clip)
+            if only or (options.include_materials and options.output in {'COMBINED', 'ANIMATIONS', 'MM'}):
+                from .material_action import bake as bake_material
+                face = bake_material(rig, asset, options, action, slot, start, end, samples, label, loop)
+                if face:
+                    asset.material_clips.append(face)
+                elif options.output == 'MAT_REPLACE':
+                    raise ValueError(f"'{name}' has no material keys. Select only matching Actions")
+        if only and not asset.material_clips:
+            raise ValueError("Choose Active or All Matching Actions with ORAS material or Expression keys")
     finally:
         scene.frame_set(frame, subframe=subframe)

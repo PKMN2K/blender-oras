@@ -10,7 +10,10 @@ Blender ORAS
 This fork of Blender 4.5.17 LTS adds built-in ORAS import and export commands.
 
 - **File → Import → Nintendo 3DS ORAS** opens a model and its texture and motion packs together. You can also select a rig and import its companions later.
-- **File → Export → Nintendo 3DS ORAS** writes models, textures and skeletal Actions as BCH v33 or Gen 6 resources.
+- **File → Export → Nintendo 3DS ORAS** writes models, textures, skeletal Actions and material animations as BCH v33 or Gen 6 resources.
+- **3D Viewport → N → ORAS** adds keyable material tracks for facial expressions, texture swaps, UVs and colors.
+- **File → Export → ORAS Material Animation** writes a companion BCH or updates material slots in a copy of an existing pack.
+- **File → Export → ORAS Keep Original Shaders** edits bind positions in an original model copy, preserving its shader data. Blender previews the PICA combiners with approximate lighting.
 - **File → Export → ORAS Replace Motion** edits an occupied skeletal animation slot in a copy of a BCH, BS, PB, PK, MM or raw GF1 file.
 
 [Installation, import, motion replacement, format limits and tests](doc/oras.md) ·

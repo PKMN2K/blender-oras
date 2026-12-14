@@ -74,16 +74,18 @@ def _uv_matrix(values):
     return u, 0, -sx * s, sx * c, v, 0, sy * c, sy * s, 0, 1, 0, 0
 
 
-def fragment(cutout, uv=()):
+def fragment(cutout, uv=(), tev=None):
     c = Commands()
-    # TEV stage 0 samples texture 0. Later stages pass the previous result.
-    for reg in (0xC0, 0xC8, 0xD0, 0xD8, 0xF0, 0xF8):
-        c.set(reg, 0x30003 if reg == 0xC0 else 0xF000F, 0, 0, 0, 0, increment=True)
-    c.set(0xE0, 0, mask=2)
-    c.set(0xFD, 0xFFFFFFFF)
+    # Preserve the six imported combiner stages. New models use one sampler.
+    tev = tev or {}
+    for i, reg in enumerate((0xC0, 0xC8, 0xD0, 0xD8, 0xF0, 0xF8)):
+        stage = tev['stages'][i] if tev else (0x30003 if i == 0 else 0xF000F, 0, 0, 0, 0)
+        c.set(reg, *stage, increment=True)
+    c.set(0xE0, tev.get('update', 0), mask=2)
+    c.set(0xFD, tev.get('buffer', 0xFFFFFFFF))
     c.set(0x100, 0xE40100, mask=3)
     c.set(0x101, 0x1010000)
-    c.set(0x104, 0x7F61 if cutout else 0, mask=3)
+    c.set(0x104, tev.get('alpha', 0x7F61 if cutout else 0), mask=3)
     c.set(0x105, 0)
     c.set(0x106, 0)
     c.set(0x107, 0x1F51)

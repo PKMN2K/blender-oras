@@ -1,19 +1,19 @@
-# Blender ORAS • 0.2.0
+# Blender ORAS • 0.3.0
 
-This unofficial Blender 4.5.17 LTS fork reads and writes Nintendo 3DS H3D resources and Gen 6 skeletal motions. The commands in **File → Import** and **File → Export** use Blender's built-in startup scripts. They run offline without a converter or SDK.
+This unofficial Blender 4.5.17 LTS fork reads and writes Nintendo 3DS H3D resources and Gen 6 skeletal motions, facial texture animations and material tracks. The commands in **File → Import** and **File → Export** use Blender's built-in startup scripts. They run offline without a converter or SDK.
 
 **Compatibility is experimental.** Tests cover binary decoding, pose values and generated containers. In-game playback, rendering, events, memory limits and compatibility with individual retail assets remain unverified. Keep the original extracted assets and backups of your project.
 
 ## Get started
 
 - **Windows distribution** — Extract the entire ZIP to a writable folder, start `blender.exe` and open a copy of your scene. The original Blender executable is bundled with the fork's startup files. An empty portable folder keeps settings local.
-- **Stock Blender 4.3 or 4.5** — In Edit → Preferences → Add-ons, open the menu at the upper right, choose Install from Disk and select `ORAS-IO-0.2.0.zip` intact. It replaces the 0.1.0 extension under the same ID. Enable it if necessary. Choose only one installation method.
+- **Stock Blender 4.3 or 4.5** — In Edit → Preferences → Add-ons, open the menu at the upper right, choose Install from Disk and select `ORAS-IO-0.3.0.zip` intact. It replaces the previous ORAS extension under the same ID. Enable it if necessary. Choose only one installation method.
 - **Source** — Build the `oras-bch` branch using Blender's normal build steps. No additional CMake options are needed. For development, copy the two modified startup scripts and the `oras_bch` package into the matching 4.5.17 installation's `4.5/scripts/startup` directory, retaining the relative paths.
 
 ## Import a model and its companions
 
 1. In Object Mode choose **File → Import → Nintendo 3DS ORAS**. In the file browser select one character's extracted model, matching texture pack and motion pack together. Use Ctrl-click for multiple files. File headers determine the layout, including when a PC package has a .bch or .bin filename.
-2. Leave **Pack Textures** and **Skeletal Actions** enabled. A **Motion Slot** of 0 reads every occupied slot. Use 1 or higher to load a specific motion. Leave **Scale** at 1 for game units. If using another scale, use its reciprocal on export.
+2. Leave **Pack Textures**, **Skeletal Actions** and **Facial and Material Actions** enabled. A **Motion Slot** of 0 reads every occupied slot. Use 1 or higher to load a specific motion. Leave **Scale** at 1 for game units. If using another scale, use its reciprocal on export.
 3. Switch to Material Preview to see the textures. Select the armature and use **Dope Sheet → Action Editor** to choose an Action. The first imported clip becomes active on a new rig. Adjust the playback end when changing to a longer Action. GF1 names use the source filename and the original one-based slot number.
 4. Save the .blend. Images are packed and imported Actions have Fake User enabled. The original files stay unchanged. To import companions later, select the armature or a bound mesh and run the same command on the companion files. If an Action is already active, the importer leaves it active.
 
@@ -22,7 +22,8 @@ This unofficial Blender 4.5.17 LTS fork reads and writes Nintendo 3DS H3D resour
 | BCH v33 or PC containing BCH | Meshes, UV sets, vertex colors, normals, named bones, vertex groups, armature modifiers and materials. Optional separate shadow models start hidden. |
 | PT or BCH texture resources | Embedded images matched by the original texture names. Separate normal or alternate sampler images are retained as labeled nodes. |
 | PB, PK, BS or raw GF1 | Indexed skeletal Actions, including sparse tables, linear keys and Hermite curves. Without a selected armature a raw GF1 skeleton can supply its own rig. |
-| MM with BCH and GF1 | Field model and motion together. |
+| MM with BCH and GF1 | Field model, motion and an optional third BCH for animated materials. |
+| BCH material animation, including PB/PK members and a nested BS companion bank | Editable rig properties with Action keys for the corresponding materials. |
 | BCH skeletal animation | Named quaternion or Euler tracks for the included model or selected rig. |
 | Nintendo LZ10 or LZ11 | Transparent decompression on import. Export and Replace Motion work with unpacked resources. |
 
@@ -31,6 +32,34 @@ Some PC files contain only a main model and shadow. Gray materials in that case 
 The material preview uses the primary sampler. The shader reference, three texture names, wrap settings and UV transformations are recorded for re-export through **Imported Settings**. The exporter rebuilds draw calls and uses a simplified material. It does not reproduce all PICA effects, shader code or render layers. Export **Model Only** to keep external texture names when the images are unavailable.
 
 Actions are sampled into editable local location, quaternion and scale curves. The importer checks the skeleton and parent relationships for GF1. A mismatch cancels the import. Use a matching rig with its original axes. **Set Scene to 30 fps** changes the current scene rate. Disable it to adapt Action timing to the existing rate. Select a single slot for large packs.
+
+## Animate eyes, expressions and materials
+
+1. Import the model with the matching texture and animation files. Choose Material Preview. Select the rig and switch Actions in the Action Editor. Skeletal and material clips with the same BCH name play together. GF1 companions pair by slot. Different durations use the skeletal Action range. Select a separate Action to play an unpaired clip.
+2. To author a new channel select a skinned mesh and activate its material. Press **N → ORAS → Add ORAS Material Track** in the 3D Viewport. Choose the target. Blender inserts a key at the current frame on the rig. For a new material connect an Image Texture directly to the Principled BSDF Base Color first.
+3. Scrub to another frame, change the property in the **ORAS** sidebar and press **I** over it. In the Graph Editor the curves appear in **ORAS Materials**. For a blink use **Constant** interpolation. For a scroll use **Linear**. Rotation uses radians. For **Texture 0**, enter Blender image names separated by commas in index order. Keep the images packed. Key integer indices starting at 0. The sidebar displays the current image name.
+4. Choose **File → Export → ORAS Material Animation** for a standalone BCH, or use the combined BCH output with **Material Animations** enabled. **Active Action** and **All Matching Actions** sample keyed properties at 30 fps. **Scene Timeline** bakes only the skeleton. Raw GF1 carries the skeleton separately. For a new MM, a third BCH member carries the keyed materials.
+5. To update existing material slots choose **Output → ORAS • Replace Material Slots** with an original decompressed BCH, PB, PK, BS or MM. Select the first target slot, leave **Match Original Duration** enabled, and save a new file. To edit both bones and materials in a pack, run **Replace Motion** first, then use its result as the original for the material pass. Use a different destination for each pass.
+
+**Slot numbering** starts at 1. In standalone BCH or the third MM member it follows the material dictionary. In PB/PK it starts after the skeletal member. In BS it starts at the first entry of the nested second member. Empty members count as slots. A member holding multiple clips consumes consecutive slots. Verify the order against the target pack. Replacement retains the original name, loop flag and unaffected members. It re-encodes sampled keys in the edited clip, including pre-existing channels. Start from a clean copy to avoid accumulating unused data.
+
+### Convert a face atlas
+
+A rig Action with an integer property named **Expression** can be exported directly. Use the first cell for the bind UVs. Set **Columns** and **Rows** and enter the exact exported **Face Material** name if Blender cannot identify a single eye material. The default is a 4 × 2 atlas with zero-based cells in reading order from the upper left. The exporter writes a stepped H3D UV0 translation. This assumes the default unit-scale Maya UV transform and a single UV0 eye material. Disable **Convert Expression Keys** when keying UV0 offsets manually. Arbitrary Geometry Nodes, drivers and shader-node graphs are outside this conversion.
+
+| H3D targets | Playback and export |
+| --- | --- |
+| UV0, UV1 and UV2 scale, rotation and offset | Animated Mapping nodes for three UV transform conventions. |
+| Samplers 0, 1 and 2 | Stepped texture selection by name. Each sampler previews the first 128 names. |
+| Six constants, emission, ambient, diffuse, two specular colors, three borders and blend color | Editable RGBA curves. Preview depends on the active combiners. Lighting, borders and blending can differ from hardware. |
+
+## Preserve shaders while editing a model
+
+**File → Export → ORAS Keep Original Shaders** makes a copy of an original decompressed model. Import it with this version, make small position edits in Edit Mode, return to Object Mode and select the imported meshes or their armature. Choose the same original file and save a separate copy. Blender checks the BCH fingerprint, vertex IDs, triangle order, transforms and storage range. Packed integer positions round to the nearest representable value. A no-edit export should match the original byte for byte.
+
+Only bind positions change. Shader programs, GPU commands, materials, lighting tables, texture and animation data, normals, bounds and unrelated sections stay in place. Edits to UVs, weights, normals, other attributes and poses are ignored in this mode. Keep edits inside the original bounds. For topology changes use normal model export. For texture changes use a separate texture export.
+
+**Preview PICA Combiners** reconstructs the six texture environment stages, channel operands, scales, buffer updates and alpha test with Blender nodes. The viewport uses Blender lighting and simplified primary and secondary fragment colors. Custom game vertex programs, lighting lookup tables, framebuffer effects, precision and sampler behavior can change the result. Disable the preview on import for a simpler node graph. **Imported Settings** on normal model export writes saved combiner words and material colors along with sampler and UV metadata. Only **Keep Original Shaders** preserves the complete original rendering data. Avoid editing generated metadata or renaming its targets.
 
 ## Replace a motion used by ORAS
 
@@ -57,10 +86,10 @@ Select bound meshes or one armature with visible bound meshes, then use **File �
 
 | Output | Use |
 | --- | --- |
-| BCH • Model, Textures & Actions | Self-contained v33 H3D model, base-color textures and optional named skeletal tracks. Good for checking an export. |
-| BCH • Model Only, Textures Only or Skeletal Animations | Separate H3D resources. Use the same selection and names for separate model and texture exports. |
+| BCH • Model, Textures & Actions | Self-contained v33 H3D model, base-color textures and optional named skeletal and material tracks. Good for checking an export. |
+| BCH • Model Only, Textures Only, Animations or Material Animations | Separate H3D resources. Use the same selection and names for separate model and texture exports. |
 | GF1 • New Motion Pack | Raw indexed skeleton and motions for tools or a custom pack. |
-| MM • Field Model & Motions | Two sections containing BCH and GF1. |
+| MM • Field Model & Motions | BCH and GF1 plus an optional material BCH. |
 | PC • Model or PT • Textures | Minimal one-section wrapper around a BCH resource. |
 
 New containers lack original game-specific metadata, shader binaries and companion tracks. **Replace Motion** is the preferred path for an existing slot. A combined BCH or a new GF1 pack by itself is insufficient to replace a full battle archive.
@@ -71,21 +100,24 @@ New containers lack original game-specific metadata, shader binaries and compani
 - Skinned meshes use bind geometry. Apply any needed topology modifiers to a copy first. Static mesh modifiers are optional. Vertex colors, split normals and up to two UV sets are written. Check the active render UV map.
 - Connect an Image Texture directly to Principled BSDF Base Color or choose a constant color. Bake complex nodes first. Each side must be a power of two from 8 through 1024. Optional resizing affects only the exported copy. Choose RGBA8, RGB8, RGBA5551, RGB565, RGBA4, ETC1 or ETC1A4. ETC1A4 supports lossy RGB with 4-bit alpha. One mip level is written.
 - **Imported Settings** uses each imported material's saved shader reference and original UV metadata. New materials default to `0@PokePack`. Pick another shader to override the imported settings and use standard base-color export. Check materials, cutouts and lighting in the intended renderer.
-- **Active Action** and **All Matching Actions** bake individual Actions, isolating the NLA stack. The latter matches pose-bone curves by name. **Scene Timeline** evaluates the scene range including NLA and constraints. Sampling uses 30 frames per second with the endpoint included. A 30-frame interval has 31 samples. Keep cyclic endpoints consistent. Newly authored BCH clips can follow the Action's Cyclic setting. GF1 playback is controlled externally.
-- Only skeletal animation is authored. Shape keys, animated materials, eye texture changes, visibility keys, particles, event editing, archive compression and ROM repacking are outside this exporter. Original companion sections are retained during GF1 replacement.
+- **Active Action** and **All Matching Actions** bake individual Actions, isolating the NLA stack. The latter matches pose-bone paths or keyed ORAS properties. **Scene Timeline** evaluates the scene range including NLA and constraints. Sampling uses 30 frames per second with the endpoint included. A 30-frame interval has 31 samples. Keep cyclic endpoints consistent. Newly authored BCH clips can follow the Action's Cyclic setting. GF1 playback is controlled externally.
+- Shape keys, visibility keys, particles, event editing, archive compression and ROM repacking are outside this exporter. Original companion sections are retained during GF1 replacement.
 
 ## Development and tests
+
+On Windows double-click **Check-ORAS.cmd** in the extracted folder to run all three test suites with generated scenes. The log includes deliberately invalid inputs. Check each suite’s final status.
 
 From the repository root, with the fork on the executable path, run
 
 ```sh
 blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/oras/test_export.py
 blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/oras/test_import.py
+blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/oras/test_material.py
 python3 tools/oras/package.py --out dist
 ```
 
 For a Windows package, pass `--windows /path/to/blender-4.5.17-windows-x64.zip` to the packaging command. It checks the SHA-256 of the [upstream ZIP](https://download.blender.org/release/Blender4.5/), integrates the scripts, then checks CRCs, script contents and executable identity.
 
-For independent validation, open a new BCH with [SPICA](https://github.com/gdkchan/SPICA) and inspect its model, texture and skeletal dictionaries. Use SPICA's GF1MotionPack reader on the raw GF1 section and [gf1motion](https://github.com/Drizz1le/gf1motion) on compatible PB/PK files. Compare decoded local matrices at each frame with the evaluated rig. Check that all unrelated motion slots and companion sections still match. [n3ds_importer](https://github.com/sxrmss/n3ds_importer) informed the texture and model work. Reader support varies by BCH version.
+For independent validation, open a new BCH with [SPICA](https://github.com/gdkchan/SPICA) and inspect its model, texture, skeletal and material dictionaries. Use SPICA's GF1MotionPack reader on the raw GF1 section and [gf1motion](https://github.com/Drizz1le/gf1motion) on compatible PB/PK files. Compare decoded local matrices at each frame with the evaluated rig. Check that all unrelated motion slots and companion sections still match. [n3ds_importer](https://github.com/sxrmss/n3ds_importer) informed the texture and model work. Reader support varies by BCH version.
 
 All tests in the repository generate their own data. No commercial assets or game binaries are included. This independent project is unaffiliated with Blender Foundation, Nintendo, Game Freak and The Pokémon Company.

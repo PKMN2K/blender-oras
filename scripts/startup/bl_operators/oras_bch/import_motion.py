@@ -71,6 +71,7 @@ def action(clip, rig, scale, fps):
     action.use_fake_user = True
     action.use_cyclic = clip.loop
     action['oras_slot'] = clip.slot
+    action['oras_original_name'] = clip.name
     action['oras_format'] = 'GF1' if clip.joints else 'BCH'
     if hasattr(action, 'slots'):
         action.slots.new('OBJECT', rig.name)

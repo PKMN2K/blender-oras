@@ -40,7 +40,7 @@ def load(context, op):
         raise ValueError("Select a model, texture pack or motion file")
     assets = read_assets.read_files(paths, models=op.import_models, textures=op.import_textures,
                                     animations=op.import_animations, shadows=op.import_shadows,
-                                    slot=op.motion_slot)
+                                    slot=op.motion_slot, materials=op.import_materials)
     before = set(_ids())
     selected = list(context.selected_objects)
     old = context.view_layer.objects.active
@@ -56,9 +56,11 @@ def load(context, op):
                 if rig and not model.name.lower().endswith('_shadow'):
                     rigs.append(rig)
                 objects.extend(meshes)
-            if assets.clips and len(rigs) > 1:
+            if (assets.clips or assets.material_clips) and len(rigs) > 1:
                 raise ValueError("Choose one model at a time when binding skeletal animation")
             target = rigs[0] if rigs else None
+        scene = context.scene
+        fps = 30 if op.set_fps else scene.render.fps / scene.render.fps_base
         if assets.clips:
             if not target:
                 source = next((clip for clip in assets.clips if clip.joints), None)
@@ -68,17 +70,28 @@ def load(context, op):
                 world = import_model.rest_matrices(bones, op.global_scale)
                 target = import_model.armature(context, paths[0].stem, bones, op.global_scale, world)
                 rigs.append(target)
-            scene = context.scene
             scale = target.get('oras_scale', op.global_scale)
-            fps = 30 if op.set_fps else scene.render.fps / scene.render.fps_base
             for clip in assets.clips:
                 actions.append(import_motion.action(clip, target, scale, fps))
+        if assets.material_clips and not target:
+            raise ValueError("Select a matching armature or include the model with its material animations")
+        if assets.models:
+            from . import shader
+            animated = {track.material for clip in assets.material_clips for track in clip.tracks}
+            for mat in {obj.active_material for obj in objects if obj.active_material}:
+                mat['oras_use_tev'] = op.preview
+                if op.preview and mat.get('oras_name') not in animated:
+                    shader.build(mat, target, assets.warnings)
         if missing:
             assets.warnings.add(f"{len(missing)} texture references have no matching image. Import the texture pack with the rig selected")
         if loaded and not assets.models:
             bound = import_model.attach(_materials(context, target), loaded)
             if not bound:
                 assets.warnings.add("Textures were packed without a matching material on the selection")
+        if assets.material_clips:
+            from . import material_action
+            material_action.bind(context, target, _materials(context, target), assets.material_clips,
+                                 actions, fps, assets.warnings)
         if actions:
             if op.set_fps:
                 scene.render.fps, scene.render.fps_base = 30, 1

@@ -36,6 +36,8 @@ class Material:
     extra: tuple = ()
     uv: tuple = ()
     wraps: tuple = ()
+    colors: tuple = ()
+    tev: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -76,6 +78,7 @@ class Scene:
     meshes: list = field(default_factory=list)
     textures: list = field(default_factory=list)
     clips: list = field(default_factory=list)
+    material_clips: list = field(default_factory=list)
 
 
 def _pad(data, alignment):
@@ -213,7 +216,7 @@ class Writer:
                 self.string(pos + 0x1C + 4 * i, texture)
         self.string(pos + 0x28, mat.name)
         self.strings.add(mat.name + '-silhouette')
-        code, access = pica.fragment(mat.cutout, mat.uv)
+        code, access = pica.fragment(mat.cutout, mat.uv, mat.tev)
         self.put(params + 7, 'B', access)
         self.put(params + 12, 'Iff', 0xFF000001, 1, 1)
         if mat.uv:
@@ -221,7 +224,9 @@ class Writer:
                 mode, *values = mat.uv[6 * i:6 * i + 6]
                 if any(values):
                     self.put(params + 12 + 24 * i, '4B5f', 1, int(mode), 0, 255, *values)
-        self.put(params + 0x58, '12If', *([0xFFFFFFFF] * 12), 1)
+        self.put(params + 0x58, '12If', *(mat.colors or [0xFFFFFFFF] * 12), 1)
+        if mat.tev:
+            self.put(params + 0xC0, 'I', mat.tev['constants'])
         self.put(params + 0xA8, '6I', 0x02222222, 0xF01D0, 0, 0xF01D1, 0, 0xF01D2)
         commands = self.stream(params + 0xC8, code)
         self.ptr(params + 0xD0, commands, COMMANDS)
@@ -390,14 +395,16 @@ class Writer:
 
 
 def encode(scene, mode='COMBINED'):
-    if mode not in {'COMBINED', 'MODEL', 'TEXTURES', 'ANIMATIONS'}:
+    from . import material_anim
+    if mode not in {'COMBINED', 'MODEL', 'TEXTURES', 'ANIMATIONS', 'MATERIAL'}:
         raise ValueError("Unknown BCH export mode")
     model = mode in {'COMBINED', 'MODEL'}
     if model and not (scene.meshes and scene.materials and scene.bones):
         raise ValueError("The scene has no exportable geometry")
     textures = scene.textures if mode in {'COMBINED', 'TEXTURES'} else []
     clips = scene.clips if mode in {'COMBINED', 'ANIMATIONS'} else []
-    if mode == 'ANIMATIONS' and not clips:
+    materials = scene.material_clips if mode in {'COMBINED', 'ANIMATIONS', 'MATERIAL'} else []
+    if mode in {'ANIMATIONS', 'MATERIAL'} and not (clips or materials):
         raise ValueError("No animation to export. Assign an Action or select the scene timeline")
     if mode in {'COMBINED', 'TEXTURES'} and not textures:
         raise ValueError("No textures found")
@@ -405,7 +412,7 @@ def encode(scene, mode='COMBINED'):
     # Top-level dictionaries contain pointers. Inside the model, arrays are inline.
     names = {0: [scene.name] if model else [],
              1: [m.name + '@' + scene.name for m in scene.materials] if model else [],
-             3: [t.name for t in textures], 8: [c.name for c in clips]}
+             3: [t.name for t in textures], 8: [c.name for c in clips], 9: [c.name for c in materials]}
     sections = [w.dictionary(i * 12, names.get(i, []), 4) for i in range(15)]
     for i, tex in enumerate(textures):
         w.texture(sections[3] + 4 * i, tex)
@@ -413,4 +420,6 @@ def encode(scene, mode='COMBINED'):
         w.model(sections[0], sections[1], scene)
     for i, clip in enumerate(clips):
         w.clip(sections[8] + 4 * i, clip)
+    for i, clip in enumerate(materials):
+        material_anim.write(w, sections[9] + 4 * i, clip)
     return w.finish()

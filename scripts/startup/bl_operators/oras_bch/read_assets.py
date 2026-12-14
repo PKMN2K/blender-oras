@@ -5,6 +5,7 @@
 """Read decompressed ORAS BCH v33 and BinLinker assets by content, including multi-file imports."""
 
 from dataclasses import dataclass, field
+from hashlib import sha256
 from math import isfinite
 from struct import unpack_from, pack_into, iter_unpack, error
 
@@ -23,6 +24,8 @@ class Material:
     wrap: tuple
     uv: tuple
     cutout: bool
+    colors: dict = field(default_factory=dict)
+    tev: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -31,6 +34,7 @@ class Mesh:
     material: int
     attributes: dict
     parts: list
+    stream: int = 0
 
 
 @dataclass
@@ -39,6 +43,8 @@ class Model:
     bones: list
     materials: list
     meshes: list
+    digest: str = ''
+    address: int = 0
 
 
 @dataclass
@@ -46,15 +52,16 @@ class Assets:
     models: list = field(default_factory=list)
     images: dict = field(default_factory=dict)
     clips: list = field(default_factory=list)
+    material_clips: list = field(default_factory=list)
     warnings: set = field(default_factory=set)
     pixels: int = 0
     samples: int = 0
 
-    def add_clip(self, clip):
+    def add_clip(self, clip, material=False):
         self.samples += clip.samples * len(clip.tracks)
         if self.samples > 4000000:
             raise ValueError("Too much animation in one import. Choose a single motion slot")
-        self.clips.append(clip)
+        (self.material_clips if material else self.clips).append(clip)
 
 
 def decompress(data):
@@ -104,20 +111,27 @@ def decompress(data):
 
 
 def parts(data):
+    for block, _ in sections(data):
+        yield block
+
+
+def sections(data):
+    from . import companions
     if data[:2] not in CONTAINERS:
-        yield data
+        yield data, 1
         return
-    count = unpack_from('<H', data, 2)[0]
-    offsets = unpack_from(f'<{count + 1}I', data, 4)
-    if not count or offsets[0] < count * 4 + 8 or offsets[-1] > len(data) or sorted(offsets) != list(offsets):
-        raise ValueError("Invalid Gen 6 container table")
+    offsets = companions.table(data)
     for i, (start, end) in enumerate(zip(offsets, offsets[1:])):
         if start == end:
+            continue
+        if (i >= 1 and data[:2] in (b'BS', b'PB', b'PK')) or (i >= 2 and data[:2] == b'MM'):
             continue
         blob = data[start:end]
         motion = (i == 0 and data[:2] in (b'BS', b'PB', b'PK')) or (i == 1 and data[:2] == b'MM')
         if motion or blob[:4] == b'BCH\0' or blob[:1] in (b'\x10', b'\x11'):
-            yield decompress(blob)
+            yield decompress(blob), 1
+    for _, begin, block in companions.banks(data):
+        yield block, begin
 
 
 class H3D:
@@ -132,6 +146,7 @@ class H3D:
             raise ValueError("Truncated BCH section")
         c, s, p, r, x, reloc = starts
         self.root = c
+        self.digest = sha256(data).hexdigest()
         self.string_range = s, s + sizes[1]
         self.data = bytearray(data)
         sections = (c, s, p, p, r, r, r, r, r, x, x, x, x, x, 0, 0)
@@ -182,7 +197,17 @@ class H3D:
         if not all(map(isfinite, uv)) or max(wrap) > 3:
             raise ValueError("Invalid texture mapping")
         frag = dict(read_pica.commands(self.data, params + 0xC8)) if self.uint(params + 0xC8) else {}
-        return Material(self.name(at + 40), textures, self.name(params + 0x104), wrap, uv, bool(frag.get(0x104, 0) & 1))
+        order = (7, 8, 9, 10, 11, 1, 2, 3, 4, 5, 6, 18)
+        colors = {key: [v / 255 for v in unpack_from('<4B', self.data, params + 0x58 + 4 * i)]
+                  for i, key in enumerate(order)}
+        tev = {}
+        if 0xC0 in frag:
+            tev = dict(stages=[[frag.get(base + j, 0) for j in range(5)]
+                               for base in (0xC0, 0xC8, 0xD0, 0xD8, 0xF0, 0xF8)],
+                       constants=self.uint(params + 0xC0), update=frag.get(0xE0, 0),
+                       buffer=frag.get(0xFD, 0), alpha=frag.get(0x104, 0))
+        return Material(self.name(at + 40), textures, self.name(params + 0x104), wrap, uv,
+                        bool(frag.get(0x104, 0) & 1), colors, tev)
 
     def model(self, pos):
         name = self.name(pos + 0x84) or 'Model'
@@ -217,12 +242,12 @@ class H3D:
                     high = max(high, int(indices.max()))
             if parts:
                 attributes = read_pica.vertices(self.data, at + 8, high + 1)
-                meshes.append(Mesh(label or f'{name}_{index}', mat, attributes, parts))
-        return Model(name, bones, materials, meshes)
+                meshes.append(Mesh(label or f'{name}_{index}', mat, attributes, parts, at + 8))
+        return Model(name, bones, materials, meshes, self.digest, pos)
 
 
-def read_files(paths, *, models=True, textures=True, animations=True, shadows=False, slot=0):
-    from . import read_motion
+def read_files(paths, *, models=True, textures=True, animations=True, shadows=False, slot=0, materials=True):
+    from . import read_motion, material_anim
     assets = Assets()
     total = 0
     for path in paths:
@@ -232,15 +257,15 @@ def read_files(paths, *, models=True, textures=True, animations=True, shadows=Fa
             data = decompress(path.read_bytes())
             accepted = False
             has_motion = False
-            previous_clips = len(assets.clips)
-            for block in parts(data):
+            previous_clips = len(assets.clips) + len(assets.material_clips)
+            for block, first in sections(data):
                 total += len(block)
                 if total > 2 * LIMIT:
                     raise ValueError("Import a smaller group of assets")
                 if block[:4] != b'BCH\0':
                     pack = gf1.Template(block)
                     accepted = True
-                    has_motion = True
+                    has_motion |= animations
                     if animations:
                         for clip in read_motion.gf1_clips(pack, path.stem, slot):
                             assets.add_clip(clip)
@@ -267,14 +292,21 @@ def read_files(paths, *, models=True, textures=True, animations=True, shadows=Fa
                     has_motion |= bool(h.uint(h.root + 8 * 12 + 4))
                     for clip in read_motion.bch_clips(h, slot):
                         assets.add_clip(clip)
-                    if any(h.uint(h.root + i * 12 + 4) for i in (9, 10)):
-                        assets.warnings.add("Material or visibility animation present. Only bone tracks were imported")
+                    if h.uint(h.root + 10 * 12 + 4):
+                        assets.warnings.add("Visibility animation present. Visibility tracks were skipped")
+                if materials:
+                    has_motion |= bool(h.uint(h.root + 9 * 12 + 4))
+                    local = slot - first + 1 if slot else 0
+                    if not slot or local > 0:
+                        for clip in material_anim.clips(h, local):
+                            clip.slot += first - 1
+                            assets.add_clip(clip, material=True)
             if not accepted:
                 raise ValueError("No ORAS BCH or GF1 section in the chosen file")
-            if animations and slot and has_motion and len(assets.clips) == previous_clips:
+            if slot and has_motion and len(assets.clips) + len(assets.material_clips) == previous_clips:
                 raise ValueError(f"Motion slot {slot} is empty or outside this pack")
         except (error, IndexError, OverflowError, ValueError) as exc:
             raise ValueError(f"{path.name}: {exc}") from exc
-    if not (assets.models or assets.images or assets.clips):
+    if not (assets.models or assets.images or assets.clips or assets.material_clips):
         raise ValueError("No supported assets selected. Check the file types and motion slot")
     return assets

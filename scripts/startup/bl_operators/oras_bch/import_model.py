@@ -4,6 +4,7 @@
 
 """Turn parsed model and texture resources into editable Blender data."""
 
+import json
 from math import cos, sin
 from pathlib import Path
 from struct import pack
@@ -122,6 +123,9 @@ def attach(materials, loaded):
                 if node.type == 'TEX_IMAGE' and 'oras_unit' in node and node.get('oras_name') in loaded:
                     _link(material, node, loaded[node['oras_name']])
                     linked += 1
+                elif node.type == 'TEX_IMAGE' and 'oras_swap' in node and node.get('oras_name') in loaded:
+                    node.image = loaded[node['oras_name']]
+                    linked += 1
     return linked
 
 
@@ -131,6 +135,8 @@ def _material(spec, loaded, missing):
     mat['oras_shader'], mat['oras_cutout'] = spec.shader, spec.cutout
     mat['oras_name'], mat['oras_uv'] = spec.name, list(map(float, spec.uv))
     mat['oras_wrap'] = list(spec.wrap)
+    mat['oras_colors'] = json.dumps(spec.colors)
+    mat['oras_tev'] = json.dumps(spec.tev)
     tree = mat.node_tree
     shader = next(n for n in tree.nodes if n.type == 'BSDF_PRINCIPLED')
     shader.inputs['Roughness'].default_value = 0.8
@@ -145,6 +151,9 @@ def _material(spec, loaded, missing):
             wrap = spec.wrap[0]
             node.extension = ('EXTEND', 'CLIP', 'REPEAT', 'MIRROR')[wrap & 3]
             _coordinates(tree, spec, node)
+            for candidate in tree.nodes:
+                if candidate.type in {'MAPPING', 'TEX_COORD', 'MATH', 'SEPARATE_XYZ', 'COMBINE_XYZ'}:
+                    candidate.location.x -= 2770
         if name in loaded:
             _link(mat, node, loaded[name])
         else:
@@ -251,6 +260,11 @@ def _mesh(context, spec, material, rig, bones, world, scale):
     obj = bpy.data.objects.new(spec.name, mesh)
     context.collection.objects.link(obj)
     obj['oras_node'] = spec.name
+    from .preserve import topology
+    ids = mesh.attributes.new(name='oras_source_vertex', type='INT', domain='POINT')
+    ids.data.foreach_set('value', np.asarray(originals, dtype=np.int32))
+    obj['oras_topology'] = topology(mesh)
+    obj['oras_scale'] = scale
     if normals:
         mesh.polygons.foreach_set('use_smooth', np.ones(len(faces), dtype=bool))
         mesh.normals_split_custom_set_from_vertices(normals)
@@ -287,6 +301,10 @@ def build(context, model, loaded, missing, scale):
     materials = [_material(spec, loaded, missing) for spec in model.materials]
     objects = [_mesh(context, mesh, materials[mesh.material], rig, model.bones, world, scale)
                for mesh in model.meshes]
+    for i, obj in enumerate(objects):
+        obj['oras_batch'] = i
+        obj['oras_address'] = model.address
+        obj['oras_source_hash'] = model.digest
     if model.name.lower().endswith('_shadow'):
         for obj in objects + ([rig] if rig else []):
             obj.hide_render = True
