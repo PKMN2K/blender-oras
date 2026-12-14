@@ -405,6 +405,8 @@ class TOPBAR_MT_file_export(Menu):
             self.layout.operator("wm.stl_export", text="STL (.stl)")
         if bpy.app.build_options.collada:
             self.layout.operator("wm.collada_export", text="Collada (.dae) (Legacy)")
+        from bl_operators.oras_bch import menu_export
+        menu_export(self, _context)
 
 
 class TOPBAR_MT_file_external_data(Menu):

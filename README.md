@@ -4,6 +4,19 @@ linking to external resources instead of including content in-line.
 See 'release/text/readme.html' for the end user read-me.
 -->
 
+Blender ORAS
+============
+
+This fork of Blender 4.5.17 LTS adds two built-in commands under **File → Export**.
+
+- **Nintendo 3DS ORAS** exports models, base-color textures and skeletal Actions as BCH v33 or Gen 6 resources.
+- **ORAS Replace Motion** edits an occupied skeletal animation slot in a copy of a BCH, BS, PB, PK, MM or raw GF1 file.
+
+[Installation, motion replacement, format limits and tests](doc/oras.md) ·
+[Exporter source](scripts/startup/bl_operators/oras_bch) · [Packaging](tools/oras)
+
+In-game compatibility is experimental. Use a backup of the original decompressed pack.
+
 Blender
 =======
 

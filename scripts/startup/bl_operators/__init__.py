@@ -30,6 +30,7 @@ _modules = [
     "object_align",
     "object_quick_effects",
     "object_randomize_transform",
+    "oras_bch",
     "presets",
     "rigidbody",
     "screen_play_rendered_anim",
