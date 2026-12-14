@@ -48,10 +48,25 @@ def _values(channels, default, frame):
     return result
 
 
-def _curves(action, pbone, times, samples):
+def _curves(action, pbone, times, samples, respect_mode=False):
+    # Match a pre-existing rig without changing how its other Actions rotate.
+    rotation, width = 'rotation_quaternion', 4
+    if respect_mode and pbone.rotation_mode != 'QUATERNION':
+        if pbone.rotation_mode == 'AXIS_ANGLE':
+            rotation = 'rotation_axis_angle'
+            for row in samples:
+                axis, angle = Quaternion(row[3:7]).to_axis_angle()
+                row[3:7] = (angle, *axis)
+        else:
+            rotation, width = 'rotation_euler', 3
+            prev, mode = None, pbone.rotation_mode
+            for row in samples:
+                q = Quaternion(row[3:7])
+                prev = q.to_euler(mode, prev) if prev else q.to_euler(mode)
+                row[3:6] = prev
     # Bulk insertion avoids rebuilding all of the F-Curves at each key.
     path = pbone.path_from_id()
-    for prop, start, n in (('location', 0, 3), ('rotation_quaternion', 3, 4), ('scale', 7, 3)):
+    for prop, start, n in (('location', 0, 3), (rotation, 3, width), ('scale', 7, 3)):
         for axis in range(n):
             y = samples[:, start + axis]
             if np.max(y) - np.min(y) < 1e-7:
@@ -130,12 +145,13 @@ def action(clip, rig, scale, fps):
     return action
 
 
-def activate(context, rig, first):
+def activate(context, rig, first, preserve_mode=False):
     ad = rig.animation_data_create()
     if ad.action:
         return False
-    for bone in rig.pose.bones:
-        bone.rotation_mode = 'QUATERNION'
+    if not preserve_mode:
+        for bone in rig.pose.bones:
+            bone.rotation_mode = 'QUATERNION'
     ad.action = first
     if getattr(first, 'slots', None):
         ad.action_slot = first.slots[0]

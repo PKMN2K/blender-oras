@@ -12,6 +12,7 @@ from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatPrope
 from bpy.types import Operator, OperatorFileListElement, Panel
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
+from . import smd_ops
 from .material_anim import LABEL, TEXTURES
 
 
@@ -375,11 +376,12 @@ class VIEW3D_PT_oras_materials(Panel):
         layout.operator("wm.oras_bch_export", text="Export Material BCH", icon='EXPORT').output = 'MATERIAL'
 
 
-classes = (WM_OT_oras_bch_import, WM_OT_oras_bch_export, WM_OT_oras_add_track, VIEW3D_PT_oras_materials)
+classes = (WM_OT_oras_bch_import, WM_OT_oras_bch_export, WM_OT_oras_add_track, VIEW3D_PT_oras_materials) + smd_ops.classes
 
 
 def menu_import(self, _context):
     self.layout.operator("wm.oras_bch_import", text="Nintendo 3DS ORAS (.bch/.bin/.pc/.pt/...)")
+    self.layout.operator("wm.oras_smd_import", text="Valve StudioMDL Data (.smd)")
 
 
 def menu_export(self, _context):

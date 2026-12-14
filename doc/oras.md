@@ -1,4 +1,4 @@
-# Blender ORAS • 0.3.0
+# Blender ORAS • 0.4.0
 
 This unofficial Blender 4.5.17 LTS fork reads and writes Nintendo 3DS H3D resources and Gen 6 skeletal motions, facial texture animations and material tracks. The commands in **File → Import** and **File → Export** use Blender's built-in startup scripts. They run offline without a converter or SDK.
 
@@ -7,8 +7,27 @@ This unofficial Blender 4.5.17 LTS fork reads and writes Nintendo 3DS H3D resour
 ## Get started
 
 - **Windows distribution** — Extract the entire ZIP to a writable folder, start `blender.exe` and open a copy of your scene. The original Blender executable is bundled with the fork's startup files. An empty portable folder keeps settings local.
-- **Stock Blender 4.3 or 4.5** — In Edit → Preferences → Add-ons, open the menu at the upper right, choose Install from Disk and select `ORAS-IO-0.3.0.zip` intact. It replaces the previous ORAS extension under the same ID. Enable it if necessary. Choose only one installation method.
+- **Stock Blender 4.3 or 4.5** — In Edit → Preferences → Add-ons, open the menu at the upper right, choose Install from Disk and select `ORAS-IO-0.4.0.zip` intact. It replaces the previous ORAS extension under the same ID. Enable it if necessary. Choose only one installation method.
 - **Source** — Build the `oras-bch` branch using Blender's normal build steps. No additional CMake options are needed. For development, copy the two modified startup scripts and the `oras_bch` package into the matching 4.5.17 installation's `4.5/scripts/startup` directory, retaining the relative paths.
+
+## Import SMD files
+
+Choose **File → Import → Valve StudioMDL Data (.smd)** in Object Mode, or drop SMD files over the 3D Viewport. This importer is included in both the portable build and the extension.
+
+1. Select the reference model and its matching animation files together. For example, select **body.smd**, **idle.smd** and **walk.smd**. Files with triangles become meshes. Each animation becomes an Action named after its file. The reference can include several frames of its own. Model parts can share one armature if their joint names, parent relationships and bind poses match. Import unrelated characters separately.
+2. Leave **Armature** on **Automatic**. Models create a new rig. To add clips later, select an existing armature or a bound mesh and import just the animation files. The importer checks bone names and parents even if the numerical IDs differ. It keeps any active Action, which you can switch in **Dope Sheet → Action Editor**. Choose **Create New** for a separate rig. Without a model or selected rig the first pose supplies the rest pose.
+3. If a model appears sideways, choose **3DS / SPICA / Ohana3DS • Y Up** or **Valve / Source • Z Up** and reimport. Automatic uses an imported rig’s orientation or common names such as **Origin**, **pm0001** and **ValveBiped**. The fallback is Z up. Y up flips V by default. Change **UV Origin** separately if a texture looks upside down. Scale affects the mesh and joint translations together. A previously imported rig keeps its scale.
+4. Set **Source FPS** to the animation’s original rate. The default is 30. SMD frame numbers start at frame 1 in Blender with their spacing preserved. Disabling **Set Scene FPS** retimes the keys for the current scene rate. An existing active Action also keeps the scene rate unchanged.
+5. Switch to Material Preview. **Find Textures** matches image names in the SMD directory, relative subfolders and nearby **textures** or **materials** folders. Use **Texture Folder** to supply a different root. Images are packed by default. A missing image leaves an editable material. For 3DS textures you can also select the rig and import a matching PT or texture BCH through **Nintendo 3DS ORAS**.
+6. To export, select the armature, choose **File → Export → Nintendo 3DS ORAS**, and pick **Active Action** or **All Matching Actions**. Check the target skeleton, material names, shader reference, scale and texture dimensions. Use a matching original motion pack for slot replacement. SMD imports have no original BCH layout for **Keep Original Shaders**.
+
+### Supported SMD data
+
+- Text StudioMDL version 1, including rigid GoldSrc vertices and weighted Source vertices. Version 3 vertex records can contain extra UV pairs. Blender imports up to eight UV maps. The ORAS model writer keeps up to two UV sets and the strongest four skin weights per vertex.
+- Model-space triangles, corner normals and UV seams, named materials, bone hierarchies and parent-local skeletal animation. Omitted joints hold their previous pose at a time marker. The importer accepts UTF-8 and Windows-1252 text.
+- Loose PNG, TGA, BMP, JPEG, TIFF, DDS and WebP textures that Blender can decode. For Valve materials, supply a converted image with the same base name as the material.
+
+This is an SMD importer. It does not read compiled MDL files, run QC or VMT scripts, decode VTF textures, import VTA vertex animation or write SMD. SMD does not supply ORAS shader programs, material animations or bone scale animation. Keep those companion assets separately. Models exported by SPICA can use texture names in place of the original material names. Check the names before attaching any facial tracks.
 
 ## Import a model and its companions
 
@@ -105,7 +124,7 @@ New containers lack original game-specific metadata, shader binaries and compani
 
 ## Development and tests
 
-On Windows double-click **Check-ORAS.cmd** in the extracted folder to run all three test suites with generated scenes. The log includes deliberately invalid inputs. Check each suite’s final status.
+On Windows double-click **Check-ORAS.cmd** in the extracted folder to run all four test suites with generated scenes. The log includes deliberately invalid inputs. Check each suite’s final status.
 
 From the repository root, with the fork on the executable path, run
 
@@ -113,6 +132,7 @@ From the repository root, with the fork on the executable path, run
 blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/oras/test_export.py
 blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/oras/test_import.py
 blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/oras/test_material.py
+blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/oras/test_smd.py
 python3 tools/oras/package.py --out dist
 ```
 

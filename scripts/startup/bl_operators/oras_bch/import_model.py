@@ -195,12 +195,16 @@ def armature(context, name, bones, scale, world):
             if b.parent >= 0:
                 edit.parent = edits[b.parent]
             length = min(min(lengths[i], default=unit * 0.4), unit * 2)
-            edit.tail = (0, max(0.0001, length), 0)
+            # Subtracting almost coincident float32 endpoints loses the
+            # direction of very short facial joints. Length is display-only.
+            minimum = max(map(abs, world[i].translation)) / 128
+            edit.tail = (0, max(0.0001, minimum, length), 0)
             # Preserve the engine joint axes, including the roll. The direction
             # of an arbitrary child is not necessarily the local Y axis.
             matrix = world[i].to_quaternion().to_matrix().to_4x4()
             matrix.translation = world[i].translation
             edit.matrix = matrix
+            edit.align_roll(matrix.col[2].xyz)
             edits.append(edit)
     finally:
         bpy.ops.object.mode_set(mode='OBJECT')

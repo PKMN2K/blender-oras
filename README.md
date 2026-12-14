@@ -9,6 +9,7 @@ Blender ORAS
 
 This fork of Blender 4.5.17 LTS adds built-in ORAS import and export commands.
 
+- **File → Import → Valve StudioMDL Data (.smd)** reads a reference model and matching animations together. It also adds skeletal clips to a selected armature. [SMD settings and examples](doc/oras.md#import-smd-files)
 - **File → Import → Nintendo 3DS ORAS** opens a model and its texture and motion packs together. You can also select a rig and import its companions later.
 - **File → Export → Nintendo 3DS ORAS** writes models, textures, skeletal Actions and material animations as BCH v33 or Gen 6 resources.
 - **3D Viewport → N → ORAS** adds keyable material tracks for facial expressions, texture swaps, UVs and colors.

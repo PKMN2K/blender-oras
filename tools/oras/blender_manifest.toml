@@ -1,8 +1,8 @@
 schema_version = "1.0.0"
 id = "oras_bch"
-version = "0.3.0"
+version = "0.4.0"
 name = "ORAS Model and Motion Import and Export"
-tagline = "Import and export ORAS models, textures and animated materials"
+tagline = "Import SMD files and edit ORAS models, textures and animation"
 maintainer = "PKMN2K"
 type = "add-on"
 website = "https://github.com/PKMN2K/blender-oras/tree/oras-bch"
@@ -11,4 +11,4 @@ blender_version_min = "4.3.0"
 license = ["SPDX:GPL-3.0-or-later"]
 
 [permissions]
-files = "Read and write models, textures and motion packs"
+files = "Read SMD files and images and read or write ORAS assets"

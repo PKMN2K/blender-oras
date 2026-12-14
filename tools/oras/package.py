@@ -15,9 +15,14 @@ ROOT = Path(__file__).resolve().parents[2]
 STARTUP = ROOT / 'scripts/startup'
 PACKAGE = STARTUP / 'bl_operators/oras_bch'
 SOURCE_HASH = '282b9bfc14065d6341c0d70d83992f80bde09d99e0099bff260c94bbec93803d'
-DIST = 'Blender-ORAS-0.3.0/'
-HELP = """Blender ORAS 0.3.0 | Unofficial Blender 4.5.17 LTS distribution for Windows x64
+DIST = 'Blender-ORAS-0.4.0/'
+HELP = """Blender ORAS 0.4.0 | Unofficial Blender 4.5.17 LTS distribution for Windows x64
 Extract the entire directory and start blender.exe. No extension is required.
+
+For StudioMDL files, open File > Import > Valve StudioMDL Data (.smd).
+Select the reference model and any matching animation SMDs together.
+For SPICA and Ohana3DS exports, choose Y Up if Automatic guesses wrong.
+To add more clips, select the rig and import the animation SMDs.
 
 Use File > Import > Nintendo 3DS ORAS. Select a model, texture pack and
 motion pack together, or select an imported rig and add the companions later.
@@ -55,7 +60,7 @@ def digest(source):
 
 
 def extension(out):
-    dest = out / 'ORAS-IO-0.3.0.zip'
+    dest = out / 'ORAS-IO-0.4.0.zip'
     with ZipFile(dest, 'w', ZIP_DEFLATED) as z:
         for p in sorted(PACKAGE.glob('*.py')):
             z.write(p, p.name)
@@ -69,7 +74,7 @@ def windows(source, out):
     with source.open('rb') as f:
         if digest(f) != SOURCE_HASH:
             raise ValueError('Expected the official blender-4.5.17-windows-x64.zip')
-    dest = out / 'Blender-ORAS-0.3.0-Windows-x64.zip'
+    dest = out / 'Blender-ORAS-0.4.0-Windows-x64.zip'
     files = [STARTUP / 'bl_operators/__init__.py', STARTUP / 'bl_ui/space_topbar.py',
              *sorted(PACKAGE.glob('*.py'))]
     patches = {'4.5/scripts/startup/' + p.relative_to(STARTUP).as_posix(): p for p in files}

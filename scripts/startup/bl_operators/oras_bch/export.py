@@ -98,12 +98,17 @@ class Materials:
         if mat in self.indices:
             return self.indices[mat]
         source = bool(mat and self.op.shader == 'SOURCE' and mat.use_nodes and 'oras_shader' in mat)
-        name = self.mat_name(mat['oras_name'] if source else mat.name if mat else 'Default')
+        is_smd = mat and 'oras_smd_material' in mat
+        name = self.mat_name(mat['oras_name'] if source or is_smd else mat.name if mat else 'Default')
         node, color = _material_source(mat)
         image = node.image if node else None
         tagged = {n['oras_unit']: n for n in mat.node_tree.nodes if n.type == 'TEX_IMAGE' and
                   'oras_unit' in n and 'oras_name' in n} if source else {}
-        base = self._texture(image, color, name, tagged[0]['oras_name'] if 0 in tagged else '')
+        external = tagged[0]['oras_name'] if 0 in tagged else ''
+        if is_smd and not image and self.op.output in {'MODEL', 'PC'} and mat.use_nodes:
+            external = next((n['oras_name'] for n in mat.node_tree.nodes if n.type == 'TEX_IMAGE'
+                             and n.get('oras_unit') == 0 and 'oras_name' in n), '')
+        base = self._texture(image, color, name, external)
         wrap = {'EXTEND': 0, 'CLIP': 1, 'REPEAT': 2, 'MIRROR': 3}.get(node.extension, 2) if node else 2
         idx = self.indices[mat] = len(self.scene.materials)
         if node:
