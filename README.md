@@ -1,9 +1,9 @@
 # Blender ORAS
 
-**[Open the ORAS exporter branch](https://github.com/PKMN2K/blender-oras/tree/oras-bch)** · [Installation and export guide](https://github.com/PKMN2K/blender-oras/blob/oras-bch/doc/oras.md)
+**[Open the Blender ORAS branch](https://github.com/PKMN2K/blender-oras/tree/oras-bch)** · [Installation and export guide](https://github.com/PKMN2K/blender-oras/blob/oras-bch/doc/oras.md)
 
-Use `git switch oras-bch` after cloning. This fork keeps the exporter on Blender 4.5.17 LTS.
-It adds model, texture and skeletal animation export under **File → Export**, including
+Use `git switch oras-bch` after cloning. This fork uses Blender 4.5.17 LTS.
+It adds model, texture and skeletal animation support under **File → Import** and **File → Export**, including
 Gen 6 GF1 motion slot replacement. In-game playback is experimental.
 
 ---
