@@ -32,6 +32,10 @@ class Material:
     wrap: int = 2
     nearest: bool = False
     cutout: bool = False
+    shader: str = ''
+    extra: tuple = ()
+    uv: tuple = ()
+    wraps: tuple = ()
 
 
 @dataclass
@@ -195,27 +199,38 @@ class Writer:
         params = self.reserve(0x110)
         self.ptr(ref, params)
         self.ptr(pos, params)
-        self.stream(pos + 0x10, pica.sampler(mat.wrap, mat.nearest))
+        names = (mat.texture, *mat.extra)
+        enabled = sum(1 << i for i, name in enumerate(names) if name)
+        self.stream(pos + 0x10, pica.sampler(mat.wrap, mat.nearest, enabled, mat.wraps))
         # BCH 0x21 moved all three samplers out of the inline material.
         mapper = self.reserve(48)
         self.ptr(pos + 0x18, mapper)
-        self.put(mapper, '5B7xI', 0, mat.wrap, mat.wrap, int(not mat.nearest),
-                 0 if mat.nearest else 3, 0xFFFFFFFF)
-        self.string(pos + 0x1C, mat.texture)
+        for i, texture in enumerate(names):
+            if texture:
+                u, v = mat.wraps[2 * i:2 * i + 2] if mat.wraps else (mat.wrap, mat.wrap)
+                self.put(mapper + i * 16, '5B7xI', 0, u, v, int(not mat.nearest),
+                         0 if mat.nearest else 3, 0xFFFFFFFF)
+                self.string(pos + 0x1C + 4 * i, texture)
         self.string(pos + 0x28, mat.name)
         self.strings.add(mat.name + '-silhouette')
-        code, access = pica.fragment(mat.cutout)
+        code, access = pica.fragment(mat.cutout, mat.uv)
         self.put(params + 7, 'B', access)
         self.put(params + 12, 'Iff', 0xFF000001, 1, 1)
+        if mat.uv:
+            for i in range(3):
+                mode, *values = mat.uv[6 * i:6 * i + 6]
+                if any(values):
+                    self.put(params + 12 + 24 * i, '4B5f', 1, int(mode), 0, 255, *values)
         self.put(params + 0x58, '12If', *([0xFFFFFFFF] * 12), 1)
         self.put(params + 0xA8, '6I', 0x02222222, 0xF01D0, 0, 0xF01D1, 0, 0xF01D2)
         commands = self.stream(params + 0xC8, code)
         self.ptr(params + 0xD0, commands, COMMANDS)
-        self.string(params + 0x104, scene.shader)
+        shader = mat.shader or scene.shader
+        self.string(params + 0x104, shader)
         self.string(params + 0x108, mat.name + '@' + scene.name)
         # Match the parameter cache key including IsParamCommandSourceAccessible.
         key = (b'\x40\x00\x00' + self.content[params + 12:params + 0x8C] +
-               self.content[params + 0xA4:params + 0xC8] + code + scene.shader.encode('ascii'))
+               self.content[params + 0xA4:params + 0xC8] + code + shader.encode('ascii'))
         self.put(params, 'I', _fnv1a(key))
 
     def bone(self, pos, bone):

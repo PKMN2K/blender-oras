@@ -72,30 +72,55 @@ class Materials:
         self.mat_name, self.tex_name = Names(), Names()
         self.textured = set()
 
-    def add(self, mat):
-        if mat in self.indices:
-            return self.indices[mat]
-        name = self.mat_name(mat.name if mat else 'Default')
-        node, color = _material_source(mat)
-        image = node.image if node else None
-        key = image if image else ('solid', color)
+    def _texture(self, image, color, name, external=''):
+        key = image if image else ('external', external) if external else ('solid', color)
         if key not in self.textures:
             if image:
-                stem = re.sub(r'\.(png|tga|jpg|jpeg|bmp|dds|tif|tiff|exr)$', '', image.name, flags=re.I)
+                stem = image.get('oras_name') or re.sub(
+                    r'\.(png|tga|jpg|jpeg|bmp|dds|tif|tiff|exr)$', '', image.name, flags=re.I)
+            elif external:
+                if self.op.output in TEX_MODES:
+                    raise ValueError(f"Missing '{external}'. Import its texture pack or export Model Only")
+                stem = external
             else:
                 stem = name + '_color'
             tex = self.textures[key] = self.tex_name(stem)
             if self.op.output in TEX_MODES:
                 self.scene.textures.append(texture.from_image(
                     tex, image, color, texture.FORMATS[self.op.texture_format], self.op.resize, self.warnings))
+        return self.textures[key]
+
+    def add(self, mat):
+        if mat in self.indices:
+            return self.indices[mat]
+        source = bool(mat and self.op.shader == 'SOURCE' and mat.use_nodes and 'oras_shader' in mat)
+        name = self.mat_name(mat['oras_name'] if source else mat.name if mat else 'Default')
+        node, color = _material_source(mat)
+        image = node.image if node else None
+        tagged = {n['oras_unit']: n for n in mat.node_tree.nodes if n.type == 'TEX_IMAGE' and
+                  'oras_unit' in n and 'oras_name' in n} if source else {}
+        base = self._texture(image, color, name, tagged[0]['oras_name'] if 0 in tagged else '')
         wrap = {'EXTEND': 0, 'CLIP': 1, 'REPEAT': 2, 'MIRROR': 3}.get(node.extension, 2) if node else 2
         idx = self.indices[mat] = len(self.scene.materials)
         if node:
             self.textured.add(idx)
-            if node.inputs['Vector'].is_linked:
+            if node.inputs['Vector'].is_linked and node != tagged.get(0):
                 self.warnings.add("Using the active UV set. Bake shader UV transformations before export")
-        self.scene.materials.append(bch.Material(name, self.textures[key], wrap,
-                                                 bool(node and node.interpolation == 'Closest'), self.op.cutout))
+        material = bch.Material(name, base, wrap, bool(node and node.interpolation == 'Closest'), self.op.cutout)
+        if source:
+            material.shader = mat['oras_shader']
+            material.uv = tuple(mat['oras_uv'])
+            material.wraps = tuple(mat['oras_wrap'])
+            material.cutout = bool(mat.get('oras_cutout'))
+            if len(material.uv) != 18 or len(material.wraps) != 6 or not material.shader.isascii():
+                raise ValueError(f"Invalid imported settings on '{name}'")
+            extra = ['', '']
+            for i in (1, 2):
+                tex = tagged.get(i)
+                if tex:
+                    extra[i - 1] = self._texture(tex.image, color, name, tex['oras_name'])
+            material.extra = tuple(extra)
+        self.scene.materials.append(material)
         return idx
 
 
@@ -195,6 +220,8 @@ def collect(context, op, warnings):
     name = op.model_name or (rig.data.bones[0].name if rig and rig.data.bones else
                              meshes[0].name if meshes else 'Model')
     shader = op.custom_shader if op.shader == 'CUSTOM' else op.shader
+    if shader == 'SOURCE':
+        shader = '0@PokePack'
     if not re.fullmatch(r'[0-9]+@[A-Za-z0-9_.-]+', shader):
         raise ValueError("Enter the shader reference as index@name")
     scene = bch.Scene(_label(name), shader)
@@ -204,7 +231,8 @@ def collect(context, op, warnings):
         names = Names()
         mats = Materials(scene, op, warnings)
         for obj in meshes:
-            _object(context, obj, names(obj.name), rig, scene, mats, op, warnings)
+            node = obj.get('oras_node') if op.shader == 'SOURCE' else None
+            _object(context, obj, node or names(obj.name), rig, scene, mats, op, warnings)
     requested = op.animation_source in {'ALL', 'SCENE'}
     active = op.animation_source == 'ACTIVE' and rig and rig.animation_data and rig.animation_data.action
     if op.output in MOTION_MODES or (op.output == 'COMBINED' and (requested or active)):

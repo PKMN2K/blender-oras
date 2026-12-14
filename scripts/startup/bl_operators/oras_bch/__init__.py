@@ -2,15 +2,15 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""ORAS export operator registered by Blender's bl_operators package."""
+"""ORAS model, texture and motion operators registered by Blender's bl_operators package."""
 
 from functools import lru_cache
 from pathlib import Path
 
 import bpy
-from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
-from bpy.types import Operator
-from bpy_extras.io_utils import ExportHelper
+from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
+from bpy.types import Operator, OperatorFileListElement
+from bpy_extras.io_utils import ExportHelper, ImportHelper
 
 
 @lru_cache(maxsize=16)
@@ -54,6 +54,7 @@ class WM_OT_oras_bch_export(Operator, ExportHelper):
                                   description="Skinned meshes always use their original bind geometry")
     cutout: BoolProperty(name="Alpha Cutout", default=True, description="Discard texels below half opacity")
     shader: EnumProperty(name="Shader", items=(
+        ('SOURCE', "Imported Settings", "Keep imported shader references and UV transforms. New materials use 0@PokePack"),
         ('0@PokePack', "Pokémon • PokePack", "0@PokePack"),
         ('0@BattleChar', "Trainer • BattleChar", "0@BattleChar"),
         ('0@DefaultShader', "Standard H3D", "0@DefaultShader"),
@@ -167,7 +168,64 @@ class WM_OT_oras_bch_export(Operator, ExportHelper):
         return {'FINISHED'}
 
 
-classes = (WM_OT_oras_bch_export,)
+class WM_OT_oras_bch_import(Operator, ImportHelper):
+    """Select one ORAS model and its companion files together, or add textures and Actions to the selected rig"""
+
+    bl_idname = "wm.oras_bch_import"
+    bl_label = "Import ORAS Assets"
+    bl_options = {'REGISTER', 'UNDO', 'PRESET'}
+
+    filter_glob: StringProperty(default="*.bch;*.bin;*.pc;*.pt;*.mm;*.gf1;*.pb;*.pk;*.bs;*.cm;*.ad;*.gr;*.bg",
+                                options={'HIDDEN'})
+    directory: StringProperty(subtype='DIR_PATH', options={'HIDDEN', 'SKIP_SAVE'})
+    files: CollectionProperty(type=OperatorFileListElement, options={'HIDDEN', 'SKIP_SAVE'})
+    import_models: BoolProperty(name="Models and Armatures", default=True)
+    import_textures: BoolProperty(name="Pack Textures", default=True,
+                                 description="Embed the images in the Blender scene and match texture names")
+    import_shadows: BoolProperty(name="Include Shadow Models", default=False,
+                                description="Import separate shadow models as hidden objects")
+    import_animations: BoolProperty(name="Skeletal Actions", default=True)
+    motion_slot: IntProperty(name="Motion Slot", min=0, max=65534, default=0,
+                             description="0 imports all occupied slots. Slot numbering starts at 1")
+    set_fps: BoolProperty(name="Set Scene to 30 fps", default=True,
+                          description="Otherwise rescale key times to match the current scene frame rate")
+    global_scale: FloatProperty(name="Scale", min=0.0001, max=10000, default=1, precision=4)
+
+    @classmethod
+    def poll(cls, context):
+        return context.mode == 'OBJECT'
+
+    def draw(self, _context):
+        layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+        layout.label(text="Select the model and companion files together", icon='INFO')
+        layout.prop(self, "import_models")
+        if self.import_models:
+            layout.prop(self, "import_shadows")
+        layout.prop(self, "import_textures")
+        layout.prop(self, "import_animations")
+        if self.import_animations:
+            layout.prop(self, "motion_slot")
+            layout.label(text="0 imports all occupied slots")
+            layout.prop(self, "set_fps")
+        layout.prop(self, "global_scale")
+
+    def execute(self, context):
+        from .import_scene import load
+        try:
+            load(context, self)
+        except (ValueError, OSError, RuntimeError, OverflowError, IndexError, TypeError) as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+classes = (WM_OT_oras_bch_import, WM_OT_oras_bch_export)
+
+
+def menu_import(self, _context):
+    self.layout.operator("wm.oras_bch_import", text="Nintendo 3DS ORAS (.bch/.bin/.pc/.pt/...)")
 
 
 def menu_export(self, _context):
@@ -176,14 +234,18 @@ def menu_export(self, _context):
 
 
 # The optional extension uses these entry points. The Blender fork registers
-# classes via bl_operators and calls menu_export directly from space_topbar.
+# classes via bl_operators and calls both menus from space_topbar.
 def register():
     if getattr(bpy.types, "WM_OT_oras_bch_export", None):
         raise RuntimeError("ORAS export is already built into this Blender installation")
-    bpy.utils.register_class(WM_OT_oras_bch_export)
+    for cls in classes:
+        bpy.utils.register_class(cls)
+    bpy.types.TOPBAR_MT_file_import.append(menu_import)
     bpy.types.TOPBAR_MT_file_export.append(menu_export)
 
 
 def unregister():
     bpy.types.TOPBAR_MT_file_export.remove(menu_export)
-    bpy.utils.unregister_class(WM_OT_oras_bch_export)
+    bpy.types.TOPBAR_MT_file_import.remove(menu_import)
+    for cls in reversed(classes):
+        bpy.utils.unregister_class(cls)

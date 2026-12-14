@@ -375,6 +375,8 @@ class TOPBAR_MT_file_import(Menu):
             self.layout.operator("wm.fbx_import", text="FBX (.fbx) (experimental)")
         if bpy.app.build_options.collada:
             self.layout.operator("wm.collada_import", text="Collada (.dae) (Legacy)")
+        from bl_operators.oras_bch import menu_import
+        menu_import(self, _context)
 
 
 class TOPBAR_MT_file_export(Menu):

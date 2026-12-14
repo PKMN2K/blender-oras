@@ -9,6 +9,7 @@ gdkchan/SPICA. All addresses supplied here are offsets in the BCH raw section.
 The caller adds raw-buffer relocations, including the attribute base address.
 """
 
+from math import cos, sin
 from struct import pack, unpack
 
 
@@ -40,21 +41,40 @@ def texture(unit, width, height, fmt, offset, levels):
     return c.end()
 
 
-def sampler(wrap, nearest):
+def sampler(wrap, nearest, enabled=1, wraps=()):
     c = Commands()
     c.set(0x80, 0, 0, 0, mask=0)
-    c.set(0x80, 0x11001)
-    for dim, kind in ((0x82, 0x8E), (0x92, 0x96), (0x9A, 0x9E)):
+    c.set(0x80, 0x11000 | enabled)
+    for i, (dim, kind) in enumerate(((0x82, 0x8E), (0x92, 0x96), (0x9A, 0x9E))):
         c.set(dim - 1, 0)
         c.set(dim, 0)
-        c.set(dim + 1, (wrap * 0x1100 | (0 if nearest else 0x22)) if dim == 0x82 else 0x2220)
+        u, v = wraps[i * 2:i * 2 + 2] if wraps else (wrap, wrap) if i == 0 else (2, 2)
+        c.set(dim + 1, u << 12 | v << 8 | ((0 if nearest else 0x22) if i == 0 else 0x20))
         c.set(dim + 2, 0)
         c.set(dim + 3, 0)
         c.set(kind, 12)
     return c.end()
 
 
-def fragment(cutout):
+def uv_offset(mode, sx, sy, angle, tx, ty):
+    c, s = cos(angle), sin(angle)
+    if mode == 2:
+        return 0.5 - sx * (c * (tx + 0.5) + s * (ty - 0.5)), 0.5 + sy * (-s * (tx + 0.5) + c * (ty - 0.5))
+    if mode == 1:
+        return -sx * (c * tx + s * ty), sy * (s * tx - c * ty)
+    return sx * (0.5 * (s - c + 1) - tx), sy * (0.5 * (1 - s - c) - ty)
+
+
+def _uv_matrix(values):
+    mode, sx, sy, angle, tx, ty = values
+    if not sx and not sy:
+        return (0,) * 12
+    u, v = uv_offset(*values)
+    c, s = cos(angle), sin(angle)
+    return u, 0, -sx * s, sx * c, v, 0, sy * c, sy * s, 0, 1, 0, 0
+
+
+def fragment(cutout, uv=()):
     c = Commands()
     # TEV stage 0 samples texture 0. Later stages pass the previous result.
     for reg in (0xC0, 0xC8, 0xD0, 0xD8, 0xF0, 0xF8):
@@ -73,10 +93,12 @@ def fragment(cutout):
     access_offset = len(c)
     for reg, value in enumerate((0, 15, 2, 2), 0x112):
         c.set(reg, value, mask=1)
-    # Float uniforms use WZYX ordering. Only UV0 has a non-zero transform.
+    # Float uniforms use WZYX ordering. UV2 only needs the first two rows.
+    uv = uv or (0, 1, 1, 0, 0, 0) + (0,) * 12
+    matrices = [v for i in (0, 6, 12) for v in _uv_matrix(uv[i:i + 6])]
     c.set(0x2C0, 0x8000000B)
-    c.set(0x2C1, *floats(0, 0, -0.0, 1, 0, 0, 1, 0, 0, 1, 0, 0, *([0] * 20)))
-    for index, values in ((19, (0, 0, 0, 0)), (10, (0, 0, 0, 0)),
+    c.set(0x2C1, *floats(*matrices[:32]))
+    for index, values in ((19, (uv[11], uv[10], uv[5], uv[4])), (10, (0, 0, 0, 0)),
                           (20, (1, 1, 1, 1)), (21, (1, 1, 1, 1)), (85, (1, 8, 1, 8))):
         c.set(0x2C0, 0x80000000 | index, *floats(*values), increment=True)
     return c.end(), access_offset

@@ -126,7 +126,10 @@ def image_pixels(image):
         np.divide(pixels[..., :3], a, where=a > 0, out=pixels[..., :3])
     if image.alpha_mode == 'NONE':
         pixels[..., 3] = 1
-    return pixels, not image.colorspace_settings.is_data
+    # Blender's byte-backed sRGB pixels are already encoded. Float buffers
+    # and explicitly linear byte images need an output transfer function.
+    space = image.colorspace_settings
+    return pixels, not space.is_data and (image.is_float or space.name.lower().startswith("linear"))
 
 
 def from_image(name, image, fallback, fmt, resize, warnings):

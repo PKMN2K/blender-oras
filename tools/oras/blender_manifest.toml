@@ -1,8 +1,8 @@
 schema_version = "1.0.0"
 id = "oras_bch"
-version = "0.1.0"
-name = "ORAS Model and Motion Export"
-tagline = "Export Nintendo 3DS BCH assets and Gen 6 skeletal animations"
+version = "0.2.0"
+name = "ORAS Model and Motion Import and Export"
+tagline = "Import and export ORAS models, textures and skeletal motions"
 maintainer = "PKMN2K"
 type = "add-on"
 website = "https://github.com/PKMN2K/blender-oras/tree/oras-bch"
@@ -11,4 +11,4 @@ blender_version_min = "4.3.0"
 license = ["SPDX:GPL-3.0-or-later"]
 
 [permissions]
-files = "Read original motion packs and write exported assets"
+files = "Read and write models, textures and motion packs"
