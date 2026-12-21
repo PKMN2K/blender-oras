@@ -2,10 +2,13 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Assemble the matching Ultra Sun male outfit and base animation bank."""
+"""Assemble the matching Ultra Sun player outfit and base animation bank."""
 
+from dataclasses import replace
 from pathlib import Path
 from struct import error as StructError
+
+import numpy as np
 
 import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
@@ -18,21 +21,53 @@ PARTS = ((2, 0, 'face'), (3, 12, 'hair'), (5, 4, 'bag'), (6, 0, 'ring'),
          (7, 18, 'shorts'), (8, 21, 'hat'), (9, 4, 'legs'), (10, 15, 'shoes'), (12, 34, 'top'))
 
 
-def _assemble(read, op):
+FEMALE_PARTS = ((14, 0, 'face'), (15, 44, 'hair'), (18, 5, 'bag'), (19, 0, 'ring'),
+                (20, 18, 'shorts'), (21, 22, 'hat'), (22, 0, 'legs'), (23, 17, 'shoes'),
+                (25, 31, 'top'))
+
+
+def _bind(bones, joints):
+    # Several hats, skirts and hairstyles have a short local skeleton under
+    # Head_attach or Waist_attach. Mesh vertices use this local space too.
+    indices = {bone.name: i for i, bone in enumerate(bones)}
+    mapped = []
+    for joint in joints:
+        name = joint.name.removesuffix('_attach')
+        if name not in indices:
+            if joint.parent < 0:
+                raise ValueError(f"Unresolved outfit attachment {joint.name}")
+            indices[name] = len(bones)
+            bones.append(replace(joint, parent=mapped[joint.parent]))
+        mapped.append(indices[name])
+    return mapped
+
+
+def _mount(bones, joints, mapping):
+    if not joints or not joints[0].name.endswith('_attach'):
+        return None
+    from .import_model import rest_matrices, TO_BLENDER
+    world = rest_matrices(bones, 1.0)
+    return np.asarray(TO_BLENDER.inverted() @ world[mapping[0]], dtype=np.float32)
+
+
+def _assemble(read, op, player=None):
     from . import read_assets, ultra_model as gf, ultra_motion
     field = op.variant == 'FIELD'
     base = 200 if field else 174
-    parts = gf.members(read(base, 0))
+    if player is None:
+        player = int(getattr(op, 'player', 'MALE') == 'FEMALE')
+    parts = gf.members(read(base, player))
     name, offset, _ = gf.package(parts[0])
-    if name != ('p1_base_fi' if field else 'p1_base'):
-        raise ValueError("Mismatched Ultra Sun male base")
+    if name.removesuffix('_fi') != f'p{player + 1}_base':
+        raise ValueError("Mismatched Ultra Sun player base")
     bones, _ = gf.model(parts[0], offset)
     model = read_assets.Model(name, bones, [], [])
-    palette = gf.members(read(base + 1, 0))
+    palette = gf.members(read(base + (13 if player else 1), 0))
     loaded, layers, origins = {}, {}, []
     colors = {1: op.skin, 3: op.hair_color, 4: op.eyes, 5: op.hair_color}
 
-    for delta, index, part in PARTS:
+    shared = {}
+    for delta, index, part in (FEMALE_PARTS if player else PARTS):
         if part in ('hat', 'bag', 'ring') and not getattr(op, part):
             continue
         if part in ('hair', 'face') and not op.hat:
@@ -41,17 +76,20 @@ def _assemble(read, op):
         data = blocks[0]
         part_name, at, textures = gf.package(data)
         joints, sections = gf.model(data, at)
-        if joints != bones:
-            raise ValueError(f"Incompatible skeleton in {part_name}")
+        mapping = _bind(bones, joints)
+        mount = _mount(bones, joints, mapping)
         materials = {}
         for tag, section in sections:
             if tag == b'material':
                 mat, image = gf.material_names(section)
                 if mat.endswith('fes_akashi'):
                     continue
+                if (mat, image) in shared:  # The ankles and legs use the same skin material.
+                    materials[mat] = shared[mat, image]
+                    continue
                 if image not in textures or mat in layers:
                     raise ValueError(f"Missing or ambiguous texture for {mat}")
-                materials[mat] = len(model.materials)
+                shared[mat, image] = materials[mat] = len(model.materials)
                 model.materials.append(read_assets.Material(
                     mat, (image, '', ''), '0@BattleChar', (2, 2) * 3, (0, 1, 1, 0, 0, 0) * 3, False))
                 loaded[image] = gf.texture(data, textures[image])
@@ -75,7 +113,14 @@ def _assemble(read, op):
                 mesh_name = section[4:68].split(b'\0')[0]
                 if b'bag_charm' in mesh_name or (op.hat and b'nohat' in mesh_name):
                     continue
-                for mesh in gf.batches(section, materials, len(bones)):
+                for mesh in gf.batches(section, materials, len(joints)):
+                    mesh.parts = [(faces, tuple(mapping[i] for i in palette_ids), kind)
+                                  for faces, palette_ids, kind in mesh.parts]
+                    if mount is not None:
+                        attrs = mesh.attributes
+                        attrs[0] = attrs[0] @ mount[:3, :3].T + mount[:3, 3]
+                        if 1 in attrs:
+                            attrs[1][:, :3] = attrs[1][:, :3] @ mount[:3, :3].T
                     model.meshes.append(mesh)
                     origins.append((part, base + delta, index))
     if not model.meshes:
@@ -126,7 +171,20 @@ def _shade(material, images, tints):
     tree.links.new(emission.outputs[0], mix.inputs[2])
     output = next(n for n in tree.nodes if n.type == 'OUTPUT_MATERIAL')
     output.location = (860, 400)
-    tree.links.new(mix.outputs[0], output.inputs['Surface'])
+    surface = mix.outputs[0]
+    if material.get('oras_cutout'):
+        for link in list(shader.inputs['Alpha'].links):
+            tree.links.remove(link)
+        transparent = tree.nodes.new('ShaderNodeBsdfTransparent')
+        transparent.location = (630, 600)
+        masked = tree.nodes.new('ShaderNodeMixShader')
+        masked.location = (860, 400)
+        output.location = (1080, 400)
+        tree.links.new(base.outputs['Alpha'], masked.inputs[0])
+        tree.links.new(transparent.outputs[0], masked.inputs[1])
+        tree.links.new(surface, masked.inputs[2])
+        surface = masked.outputs[0]
+    tree.links.new(surface, output.inputs['Surface'])
     tree.nodes.active = base
 
 
@@ -181,13 +239,15 @@ def load(context, op):
 
 
 class WM_OT_oras_ultra_player(Operator, ImportHelper):
-    """Read the male player's outfit, rig and base motions from a plain Ultra Sun image or extracted RomFS"""
+    """Read the player's outfit, rig and base motions from a plain Ultra Sun image or extracted RomFS"""
 
     bl_idname = "wm.oras_ultra_player"
-    bl_label = "Import Ultra Sun Male Player"
+    bl_label = "Import Ultra Sun Player"
     bl_options = {'REGISTER', 'UNDO', 'PRESET'}
 
     filter_glob: StringProperty(default="*.3ds;4;0", options={'HIDDEN'})
+    player: EnumProperty(name="Player", items=(
+        ('MALE', "Male", "First player rig"), ('FEMALE', "Female", "Second player rig")))
     variant: EnumProperty(name="Model", items=(
         ('BATTLE', "Battle", "Detailed face and hands"),
         ('FIELD', "Overworld", "Simplified player and field motions")))
@@ -218,7 +278,7 @@ class WM_OT_oras_ultra_player(Operator, ImportHelper):
         ui.use_property_decorate = False
         ui.label(text="Plain .3ds or extracted RomFS", icon='INFO')
         ui.label(text="Choose a/1/7/4 or a/2/0/0")
-        for key in ('variant', 'hat', 'bag', 'ring', 'skin', 'hair_color', 'eyes', 'motion'):
+        for key in ('player', 'variant', 'hat', 'bag', 'ring', 'skin', 'hair_color', 'eyes', 'motion'):
             ui.prop(self, key)
         if self.motion == 'SLOT':
             ui.prop(self, 'slot')

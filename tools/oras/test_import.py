@@ -175,6 +175,108 @@ class UltraPlayerTests(unittest.TestCase):
 
 
 
+class UltraAssetTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.assets = import_module(exporter.__name__ + '.ultra_assets')
+        cls.ops = import_module(exporter.__name__ + '.ultra_ops')
+
+    def test_filtered_roster(self):
+        choices = {0: 'p1_base', 2: 'tr0001', 7: 'tr0001', 9: 'tr0002'}
+        self.assertEqual(self.assets.selection('', choices), [0])
+        self.assertEqual(self.assets.selection('all', choices), [0, 2, 7, 9])
+        self.assertEqual(self.assets.selection('9,2-7,2', choices), [9, 2, 7])
+        self.assertEqual(self.assets.selection('TR0001', choices), [2, 7])
+        for bad in ('3', '7-2', 'unknown', '2,'):
+            with self.assertRaises(ValueError):
+                self.assets.selection(bad, choices)
+
+    def test_form_directory(self):
+        table = pack('<HBBHBB', 0, 1, 1, 1, 3, 7)
+        self.assertEqual(self.assets.form_index(table, 2, 2), 3)
+        for args in ((0, 0), (1, 1), (2, 3), (809, 0)):
+            with self.assertRaises(ValueError):
+                self.assets.form_index(table, *args)
+
+    def test_separate_motion(self):
+        from types import SimpleNamespace
+        opt = SimpleNamespace(motion='ALL', slot=1, root_motion=False)
+        tracks = pack('<II8sII', 1, 8, b'\x05Waist', 2 << 18, 0)
+        part = pack('<11I', 0x60000, 3, 0, 36, 44, 1, len(tracks), 80, 3, 4, 80 + len(tracks))
+        part += pack('<IH30x', 2, 1) + tracks + bytes(4)
+        bank = gf1.container(b'PC', [b'', part, b'', part])
+        clips = self.assets.separate_clips(bank, opt, {'Waist'}, 'Test')
+        self.assertEqual([c.slot for c in clips], [2, 4])
+        with self.assertRaisesRegex(ValueError, "compatible"):
+            self.assets.separate_clips(bank, opt, {'Head'}, 'Test')
+        opt.motion = 'IDLE'
+        self.assertEqual(len(self.assets.separate_clips(part, opt, {'Waist'}, 'Test')), 1)
+        self.assertIsNone(self.assets.separate_clips(gf1.container(b'PC', [b'abcd']), opt, set(), 'Test'))
+
+    def test_terrain_table(self):
+        table = pack('<II12xH10xH10xH10x', 3, 1, 3, 0xffff, 42)
+        self.assertEqual(self.assets.tile_ids(gf1.container(b'TR', [table])), [3, 42])
+        with self.assertRaises(ValueError):
+            self.assets.tile_ids(gf1.container(b'TR', [table[:22]], alignment=1))
+
+    def test_attachment_bones(self):
+        from types import SimpleNamespace
+        # Use the same import as the decoder to exercise its bone representation.
+        bone = self.assets.gf.bch.Bone
+        base = [bone('Root'), bone('Head', 0, translation=(0, 10, 0))]
+        part = [bone('Head_attach'), bone('Hat', 0)]
+        mapping = self.ops.ultra_player._bind(base, part)
+        self.assertEqual(mapping, [1, 2])
+        self.assertEqual(base[2].parent, 1)
+        mount = self.ops.ultra_player._mount(base, part, mapping)
+        np.testing.assert_allclose(mount[:3, 3], [0, 10, 0], atol=0.0001)
+        op = SimpleNamespace(variant='FIELD', player='FEMALE', category='CLOTHING', part='Hat')
+        self.assertEqual(self.ops._archive(op), 221)
+        op.part = 'Legs'
+        self.assertEqual(self.ops._archive(op), 222)
+
+    def test_flim_layout(self):
+        pixels = bytes(range(64))
+        data = pixels + pack('<4sHHII4x4sIHHHBBI', b'FLIM', 0xfeff, 20, 0, 104,
+                             b'imag', 16, 8, 4, 128, 1, 4, 64)
+        header = pack('<4sHHIII4sHHI4I4sHH', b'SARC', 20, 0xfeff, 64 + len(data), 64, 0,
+                      b'SFAT', 12, 1, 101, 0, 0x1000000, 0, len(data), b'SFNT', 8, 0)
+        archive = header + b'icon\0\0\0\0' + data
+        image, = self.assets.resources(archive, 'Test')
+        self.assertEqual(image.model.name, 'icon')
+        rgba, fmt = image.textures['icon']
+        self.assertEqual((rgba.shape, fmt), ((4, 8, 4), 8))
+        self.assertEqual(int(rgba[0, 0, 3]), 21)
+        with self.assertRaises(ValueError):
+            list(self.assets.layout_images(archive[:-1]))
+
+    def test_loose_texture_and_rollback(self):
+        def texture(name):
+            tile = bytearray(128 + 64)
+            pack_into('<II8s', tile, 0, 0x15041213, 1, b'texture')
+            pack_into('<I', tile, 24, 64)
+            pack_into('<64sHHH', tile, 40, name, 8, 8, 0x26)
+            tile[128:] = bytes(range(64))
+            return bytes(tile)
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / 'test.pc'
+            call = bpy.ops.wm.oras_ultra_assets
+            path.write_bytes(gf1.container(b'PC', [texture(b'good.tga'), texture(b'bad.tga')[:-1]], alignment=1))
+            before = set(bpy.data.objects), set(bpy.data.images), set(bpy.data.materials)
+            with self.assertRaisesRegex(RuntimeError, 'Truncated'):
+                call(filepath=str(path), category='FILE')
+            self.assertEqual(before, (set(bpy.data.objects), set(bpy.data.images), set(bpy.data.materials)))
+            path.write_bytes(lz_literals(texture(b'panel.tga'), 17))
+            self.assertEqual(call(filepath=str(path), category='FILE'), {'FINISHED'})
+            obj = bpy.context.view_layer.objects.active
+            self.assertEqual(len(obj.data.polygons), 2)
+            image = obj.active_material.node_tree.nodes['ORAS Texture 0'].image
+            self.assertTrue(image.packed_file)
+            self.assertEqual(image['oras_name'], 'panel')
+            self.assertTrue(obj.active_material['oras_cutout'])
+
+
+
 class ImportTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

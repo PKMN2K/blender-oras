@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Player skeletal tracks in sparse GFL2 v6 motion banks.
+"""Skeletal tracks in sparse GFL2 v6 motion banks.
 
 Format reference: https://github.com/gdkchan/SPICA/tree/master/SPICA/Formats/GFL2/Motion
 """
@@ -51,10 +51,10 @@ def _track(data, pos, last):
     for axis in range(9):
         curve, pos = _curve(data, pos, (flags >> (axis * 3)) & 7, last)
         if curve is not None and not np.isfinite(curve).all():
-            raise ValueError("Non-finite player channel")
+            raise ValueError("Non-finite GFL2 channel")
         channels.append(curve)
     if pos != stop:
-        raise ValueError("Incorrect player channel length")
+        raise ValueError("Incorrect GFL2 channel length")
     rotation = channels[3:6]
     if not flags & 0x80000000 and any(c is not None for c in rotation):
         # Exponential coordinates encode the axis times half of the angle.
@@ -64,27 +64,44 @@ def _track(data, pos, last):
     return (channels[:3], rotation, channels[6:]), pos
 
 
-def clips(data, label, slot, root_motion=False):
+def slots(data):
+    """Map occupied one-based slots to the header and optional skeletal payload."""
     count = _uint(data, 0)
-    if not 1 <= count <= 512 or 4 + count * 4 > len(data):
-        raise ValueError("Invalid player motion table")
-    samples = 0
-    found = False
+    if not 1 <= count <= 1024 or 4 + count * 4 > len(data):
+        raise ValueError("Invalid character motion table")
     for number, offset in enumerate(unpack_from(f'<{count}I', data, 4), 1):
-        if not offset or (slot and slot != number):
+        if not offset:
             continue
         base = 4 + offset
-        if offset < count * 4 or unpack_from('<3I', data, base) != (0x60000, 2, 0):
-            raise ValueError(f"Unsupported player motion at slot {number}")
-        header, section, length, start = unpack_from('<4I', data, base + 16)
-        last, loop = unpack_from('<IH', data, base + header)
-        start += base
+        magic, n = unpack_from('<II', data, base)
+        if offset < count * 4 or magic != 0x60000 or not 1 <= n <= 32:
+            raise ValueError(f"Unsupported character motion at slot {number}")
+        sections = {}
+        for index in range(n):
+            tag, length, relative = unpack_from('<3I', data, base + 8 + 12 * index)
+            start = base + relative
+            if start + length > len(data) or relative < 8 + n * 12:
+                raise ValueError("Invalid character motion section")
+            sections[tag] = start, length
+        if 0 not in sections or sections[0][1] < 6:
+            raise ValueError("Missing character motion header")
+        last, loop = unpack_from('<IH', data, sections[0][0])
+        if 1 in sections:
+            yield number, last, bool(loop & 1), *sections[1]
+
+
+def clips(data, label, slot, root_motion=False, *, allow_empty=False):
+    samples = 0
+    found = False
+    for number, last, loop, start, length in slots(data):
+        if slot and slot != number:
+            continue
         stop = start + length
         n, name_bytes = unpack_from('<II', data, start)
         samples += (last + 1) * n
-        if (section != 1 or stop > len(data) or not 1 <= n <= 128 or last > 4096 or
+        if (stop > len(data) or not 1 <= n <= 256 or last > 4096 or
                 samples > 1000000):
-            raise ValueError("Invalid player skeleton track table")
+            raise ValueError("Invalid GFL2 skeleton track table")
         names = start + 8
         pos = names + name_bytes
         tracks = {}
@@ -96,11 +113,13 @@ def clips(data, label, slot, root_motion=False):
                     continue
                 name = 'Origin'
             if name in tracks:
-                raise ValueError("Duplicate player track")
+                raise ValueError("Duplicate GFL2 track")
             tracks[name] = transform
-        if names > start + 8 + name_bytes or pos != stop or not tracks:
-            raise ValueError("Truncated player motion")
+        if names > start + 8 + name_bytes or pos != stop:
+            raise ValueError("Truncated GFL2 motion")
+        if not tracks:
+            continue
         found = True
         yield Motion(f'{label} {number:03d}', number, last + 1, bool(loop & 1), tracks)
-    if not found:
-        raise ValueError(f"No player motion in slot {slot}")
+    if not found and not allow_empty:
+        raise ValueError(f"No GFL2 motion in slot {slot}")

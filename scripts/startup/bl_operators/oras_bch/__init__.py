@@ -15,6 +15,7 @@ from bpy_extras.io_utils import ExportHelper, ImportHelper
 from . import smd_ops
 from .material_anim import LABEL, TEXTURES
 from .ultra_player import WM_OT_oras_ultra_player
+from .ultra_ops import WM_OT_oras_ultra_assets
 
 
 @lru_cache(maxsize=16)
@@ -377,13 +378,14 @@ class VIEW3D_PT_oras_materials(Panel):
         layout.operator("wm.oras_bch_export", text="Export Material BCH", icon='EXPORT').output = 'MATERIAL'
 
 
-classes = (WM_OT_oras_bch_import, WM_OT_oras_ultra_player, WM_OT_oras_bch_export,
+classes = (WM_OT_oras_bch_import, WM_OT_oras_ultra_assets, WM_OT_oras_ultra_player, WM_OT_oras_bch_export,
            WM_OT_oras_add_track, VIEW3D_PT_oras_materials) + smd_ops.classes
 
 
 def menu_import(self, _context):
     self.layout.operator("wm.oras_bch_import", text="Nintendo 3DS ORAS (.bch/.bin/.pc/.pt/...)")
-    self.layout.operator("wm.oras_ultra_player", text="Ultra Sun Male Player (.3ds / RomFS)")
+    self.layout.operator("wm.oras_ultra_assets", text="Ultra Sun Assets (.3ds / RomFS / GFL2)")
+    self.layout.operator("wm.oras_ultra_player", text="Ultra Sun Player (.3ds / RomFS)")
     self.layout.operator("wm.oras_smd_import", text="Valve StudioMDL Data (.smd)")
 
 

@@ -10,19 +10,60 @@ This unofficial Blender 4.5.17 LTS fork reads and writes Nintendo 3DS H3D resour
 - **Stock Blender 4.3 or 4.5** — In Edit → Preferences → Add-ons, open the menu at the upper right, choose Install from Disk and select `ORAS-IO-0.4.0.zip` intact. It replaces the previous ORAS extension under the same ID. Enable it if necessary. Choose only one installation method.
 - **Source** — Build the `oras-bch` branch using Blender's normal build steps. No additional CMake options are needed. For development, copy the two modified startup scripts and the `oras_bch` package into the matching 4.5.17 installation's `4.5/scripts/startup` directory, retaining the relative paths.
 
-## Import the Ultra Sun male player
+## Import Ultra Sun assets
 
-1. In Object Mode, choose **File → Import → Ultra Sun Male Player (.3ds / RomFS)**. Select your own plain, unencrypted Ultra Sun image (CTR-P-A2AA) or the file `a/1/7/4` or `a/2/0/0` in its extracted RomFS. Leave the numbered files in their original folders. The importer reads the required entries and leaves the source unchanged.
-2. Choose **Battle** or **Overworld**. Each import builds one armature and the matching short hairstyle, face, tank top, shorts, leggings and shoes. Toggle the hat, backpack and Z-Power Ring separately. The hat option also changes the visible hair geometry. The skin, hair and eye controls select one-based palette entries. Use Material Preview to see the packed textures and editable tint nodes.
-3. **Idle** opens the looping stance. Choose **All Slots** to import every occupied skeletal clip in that base bank, **One Slot** for a single entry or **Rest Pose** to omit animation. The Action names keep the original slot numbers, starting at 1 and counting gaps. Switch Actions on the matching armature in **Dope Sheet → Action Editor**. Set the playback end to the chosen Action’s end frame.
-4. Leave **Apply Travel to Origin** off for in-place field previews. Enable it to put the separate displacement track on the Origin bone. **Scale** affects the rig, mesh and animation translations together. Use **1** for game units or **0.01** for a roughly 1.5-unit character. Select the armature and its children and use **Frame Selected** if the model is outside the current view.
+In Object Mode, choose **File → Import → Ultra Sun Assets**. Select your own unencrypted Ultra Sun image (`CTR-P-A2AA`) or any numbered file inside the extracted RomFS tree `a/#/#/#`. Keep the sibling archives in their original folders. The reader leaves the source unchanged. Choose a category in the file browser sidebar before importing. Press **N** if the sidebar is hidden.
 
-| Variant | Base | Bones | Idle slot | Occupied slots in the base bank |
+### Characters
+
+Choose **Players, Trainers & NPCs**, then **Battle** or **Overworld**. Enter `0` for the male player or `1` for the female player. An empty field selects the first record in that category. The search suggestions show internal model names alongside their IDs.
+
+| Entries | Selection |
+| --- | --- |
+| `4` | One zero-based archive entry |
+| `0,1,4-8` | Both players and any matching trainer records in the range |
+| `tr0001` | Every record whose internal name contains this text |
+| `all` | Every matching entry in the current category and version |
+
+Battle has 128 human records and overworld has 188, counting both players in each. Repeated internal names may have different motion banks. The rig and mesh custom properties retain the source entry. Choose **Character Props** for balls, items and objects, **Overworld Pokémon** for field-specific characters, and **Clothing & Accessories** for individual wardrobe parts. An individual part may use a local attachment space, an untinted texture, or its own short rig.
+
+For large selections, try **Rest Pose** or **First Loop** first. **All in Bank** can create thousands of Actions. **Grid Columns** and **Spacing** arrange the imports in the XY plane. Zero spacing keeps shared origins. Scale 1 preserves game units. Scale 0.01 gives a typical human a height near 1.5 Blender units. Use **Frame Selected** and **Material Preview** to see the packed textures. Turn on **Extra Textures** for additional masks and maps in individual character, part and Pokémon packages.
+
+### Player options
+
+**File → Import → Ultra Sun Player** provides the outfit controls. Choose the player and version, then set the hat, backpack, Z-Power Ring, skin, eyes and hair. Hat visibility also selects the hair geometry. Multi-part outfits share one armature and editable palette nodes.
+
+| Player | Version | Bones with hat | Idle slot | Skeletal Actions in base bank |
 | --- | --- | ---: | ---: | ---: |
-| Battle | `p1_base` | 79 | 5 | 4 |
-| Overworld | `p1_base_fi` | 60 | 1 | 139 |
+| Male | Battle | 79 | 5 | 4 |
+| Male | Overworld | 60 | 1 | 139 |
+| Female | Battle | 82 | 5 | 4 |
+| Female | Overworld | 61 | 1 | 141 |
 
-This importer targets the male player's Ultra Sun outfit and base skeletal banks. The field and battle rigs have different joints. The preview uses the original color masks with approximate Blender lighting and a static face atlas. Extra event banks, material animation, alternate outfits, game shaders and attached props are outside its scope. The existing ORAS export commands target Gen 6. There is no Ultra Sun writer or ROM repacking step.
+### Pokémon, locations and images
+
+| Category | How to choose |
+| --- | --- |
+| Pokémon & Forms | National Dex 1–807, or 808 for the egg. Start with form slot 0. Choose **Shiny** for the alternate textures. Form slots follow the model directory, including unused slots. |
+| Battle Background | Entries 0–165 in `a/0/8/1`. The final two entries are lighting data. |
+| Field Map | Map 0–335. **Include Terrain** follows the tile references to `a/0/8/6` and binds the map texture set. Game coordinates can be far from the origin. Increase viewport clip distance or lower the import scale. |
+| Field Object | Choose a geometry entry in `a/0/8/6` and the map that supplies its textures. Some entries are empty. |
+| Scenery Parts | Entries 0–17 in `a/1/6/6`. |
+| Scene Asset and Effect Asset | Individual resources in `a/0/8/7` and `a/0/9/8`. These archives mix models, pictures, motions and unsupported event data. |
+| Pokémon Pictures, Icons and Portraits | Zero-based image entries in `a/2/4/4`, `a/2/5/7` and `a/2/7/3`. Their numbering differs from the National Dex. |
+| Interface Images | Choose a layout GARC and entry. For the opening player portraits use GARC 99, entry 1. Other examples are 67, 79 and 242. |
+| Other GARC Entry | Use the three path digits and zero-based entry, for example GARC 174 and entry 4. |
+| Loose File | Select an unpacked CM, PC, BG, GFL2 model pack, model, texture, v6 motion, FLIM or supported ALYT/SARC. A loose mesh needs its companion resources for a complete material. |
+
+Images are packed into the file and placed on textured planes. Use the **Image Editor** to inspect or save one. An icon may contain multiple frames. Interface layouts are imported as separate textures.
+
+### Motions and limits
+
+Choose **First Loop**, **All in Bank**, **One Slot** or **Rest Pose**. The first loop option falls back to the first compatible clip or the rest pose. Slots start at 1 and count gaps. Pokémon have four separate banks. **Apply Travel to Origin** includes the movement channel when the rig has an Origin bone. **Set Scene to 30 fps** uses the game's time base. Otherwise the importer scales keys to the scene frame rate.
+
+To add a separate skeletal bank, select a matching armature, choose the file or archive entry, then import. Existing active Actions are preserved. Bone names are checked, but identical names alone cannot guarantee a matching pose. Use **Dope Sheet → Action Editor** on the rig to switch Actions and adjust the playback range.
+
+This is a visual asset importer. Base texture shading, cutouts and static face atlases approximate the game. The importer skips geometry-shader particle points, specialized shaders, material and visibility animation, camera and light tracks, audio and scripts. Map geometry excludes scripted NPC and event placement. Effect locators with a zero bind scale use a unit scale on that axis. The existing ORAS exporters target Gen 6. Ultra Sun export and ROM repacking are unsupported.
 
 
 ## Import SMD files

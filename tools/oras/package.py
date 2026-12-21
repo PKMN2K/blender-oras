@@ -19,9 +19,10 @@ DIST = 'Blender-ORAS-0.4.0/'
 HELP = """Blender ORAS 0.4.0 | Unofficial Blender 4.5.17 LTS distribution for Windows x64
 Extract the entire directory and start blender.exe. No extension is required.
 
-For the Ultra Sun male player, choose File > Import > Ultra Sun Male Player.
-Select a plain .3ds or the file a/1/7/4 or a/2/0/0 inside an extracted RomFS.
-Choose Battle or Overworld and use Material Preview.
+Choose File > Import > Ultra Sun Assets for characters, Pokémon, scenery
+and images. Select your plain .3ds or a numbered file in RomFS a/#/#/#.
+Choose Battle or Overworld. Enter an archive ID, a range or all.
+Use Ultra Sun Player for outfit controls. See ORAS-Guide.md for examples.
 
 For StudioMDL files, open File > Import > Valve StudioMDL Data (.smd).
 Select the reference model and any matching animation SMDs together.
