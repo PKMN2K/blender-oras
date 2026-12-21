@@ -10,6 +10,21 @@ This unofficial Blender 4.5.17 LTS fork reads and writes Nintendo 3DS H3D resour
 - **Stock Blender 4.3 or 4.5** — In Edit → Preferences → Add-ons, open the menu at the upper right, choose Install from Disk and select `ORAS-IO-0.4.0.zip` intact. It replaces the previous ORAS extension under the same ID. Enable it if necessary. Choose only one installation method.
 - **Source** — Build the `oras-bch` branch using Blender's normal build steps. No additional CMake options are needed. For development, copy the two modified startup scripts and the `oras_bch` package into the matching 4.5.17 installation's `4.5/scripts/startup` directory, retaining the relative paths.
 
+## Import the Ultra Sun male player
+
+1. In Object Mode, choose **File → Import → Ultra Sun Male Player (.3ds / RomFS)**. Select your own plain, unencrypted Ultra Sun image (CTR-P-A2AA) or the file `a/1/7/4` or `a/2/0/0` in its extracted RomFS. Leave the numbered files in their original folders. The importer reads the required entries and leaves the source unchanged.
+2. Choose **Battle** or **Overworld**. Each import builds one armature and the matching short hairstyle, face, tank top, shorts, leggings and shoes. Toggle the hat, backpack and Z-Power Ring separately. The hat option also changes the visible hair geometry. The skin, hair and eye controls select one-based palette entries. Use Material Preview to see the packed textures and editable tint nodes.
+3. **Idle** opens the looping stance. Choose **All Slots** to import every occupied skeletal clip in that base bank, **One Slot** for a single entry or **Rest Pose** to omit animation. The Action names keep the original slot numbers, starting at 1 and counting gaps. Switch Actions on the matching armature in **Dope Sheet → Action Editor**. Set the playback end to the chosen Action’s end frame.
+4. Leave **Apply Travel to Origin** off for in-place field previews. Enable it to put the separate displacement track on the Origin bone. **Scale** affects the rig, mesh and animation translations together. Use **1** for game units or **0.01** for a roughly 1.5-unit character. Select the armature and its children and use **Frame Selected** if the model is outside the current view.
+
+| Variant | Base | Bones | Idle slot | Occupied slots in the base bank |
+| --- | --- | ---: | ---: | ---: |
+| Battle | `p1_base` | 79 | 5 | 4 |
+| Overworld | `p1_base_fi` | 60 | 1 | 139 |
+
+This importer targets the male player's Ultra Sun outfit and base skeletal banks. The field and battle rigs have different joints. The preview uses the original color masks with approximate Blender lighting and a static face atlas. Extra event banks, material animation, alternate outfits, game shaders and attached props are outside its scope. The existing ORAS export commands target Gen 6. There is no Ultra Sun writer or ROM repacking step.
+
+
 ## Import SMD files
 
 Choose **File → Import → Valve StudioMDL Data (.smd)** in Object Mode, or drop SMD files over the 3D Viewport. This importer is included in both the portable build and the extension.
@@ -140,4 +155,4 @@ For a Windows package, pass `--windows /path/to/blender-4.5.17-windows-x64.zip` 
 
 For independent validation, open a new BCH with [SPICA](https://github.com/gdkchan/SPICA) and inspect its model, texture, skeletal and material dictionaries. Use SPICA's GF1MotionPack reader on the raw GF1 section and [gf1motion](https://github.com/Drizz1le/gf1motion) on compatible PB/PK files. Compare decoded local matrices at each frame with the evaluated rig. Check that all unrelated motion slots and companion sections still match. [n3ds_importer](https://github.com/sxrmss/n3ds_importer) informed the texture and model work. Reader support varies by BCH version.
 
-All tests in the repository generate their own data. No commercial assets or game binaries are included. This independent project is unaffiliated with Blender Foundation, Nintendo, Game Freak and The Pokémon Company.
+All tests in the repository generate their own data. The Ultra Sun reader uses the [SPICA GFL2 format implementation](https://github.com/gdkchan/SPICA/tree/master/SPICA/Formats/GFL2) as a reference. No commercial assets or game binaries are included. This independent project is unaffiliated with Blender Foundation, Nintendo, Game Freak and The Pokémon Company.

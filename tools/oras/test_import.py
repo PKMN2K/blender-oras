@@ -101,6 +101,80 @@ class FormatTests(unittest.TestCase):
             list(reader.parts(bad))
 
 
+class UltraPlayerTests(unittest.TestCase):
+    """Exercise the additional importer with synthetic data, including sparse slots."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.archive, cls.model, cls.motion = (
+            import_module(exporter.__name__ + '.ultra_' + name)
+            for name in ('archive', 'model', 'motion'))
+
+    def test_plain_garc(self):
+        import io
+        header = b'CRAG' + pack('<I8xI4x', 24, 80)
+        offsets = b'OTAF' + pack('<IH2xII', 20, 2, 16, 0)
+        records = b'BTAF' + pack('<II', 36, 1) + pack('<4I', 1, 0, 4, 3) + bytes(8)
+        data = header + offsets + records + b'xyz\0'
+        self.assertEqual(self.archive._member(io.BytesIO(data), 0, len(data), 1), b'xyz')
+        with self.assertRaises(ValueError):
+            self.archive._member(io.BytesIO(data), 0, len(data) - 1, 1)
+        with self.assertRaises(ValueError):
+            self.archive._member(io.BytesIO(data), 0, len(data), 2)
+
+    def test_cm_and_mask(self):
+        mask = bytearray(128 + 64)
+        pack_into('<I', mask, 0, 0x15041213)
+        pack_into('<I', mask, 24, 64)
+        pack_into('<4H', mask, 104, 8, 8, 0x26, 1)
+        mask[128:] = bytes([127]) * 64
+        members = self.model.members(gf1.container(b'CM', [b'x', bytes(mask)]))
+        rgba, fmt = self.model.texture(members[1])
+        self.assertEqual(fmt, 8)
+        np.testing.assert_array_equal(rgba[:, :, 3], 127)
+        with self.assertRaises(ValueError):
+            self.model.texture(mask[:-1])
+
+    def test_gfl2_vertices(self):
+        # Three float position and normal components, two UVs, byte joint and weight.
+        regs = ((0x201, 0x117bb), (0x202, 0x40000000), (0x203, 1),
+                (0x204, 0x43210), (0x205, 34 << 16), (0x242, 4), (0x2bb, 0x87410))
+        commands = b''.join(pack('<II', value, 0xf0000 | reg) for reg, value in regs)
+        raw = pack('<8fBB', 1, 2, 3, 0, 0, 1, 0.125, 0.75, 2, 255)
+        attrs = self.model._vertices(commands, raw, 1)
+        np.testing.assert_allclose(attrs[4][0], [0.125, 0.25])
+        self.assertEqual(attrs[7][0, 0], 2)
+        self.assertEqual(attrs[8][0, 0], 1)
+        with self.assertRaises(ValueError):
+            self.model._vertices(commands, raw[:-1], 1)
+
+    def test_player_bank(self):
+        # A blank first slot and one looping clip with a quantized Z translation.
+        flags = (3 << 9) | (1 << 12) | (1 << 15) | (4 << 24)
+        curve = pack('<fI2B2x4f4H', np.pi / 4, 2, 0, 2, 4, 1, 0, 0, 0, 0, 65535, 0)
+        tracks = pack('<II8sII', 1, 8, b'\x05Waist', flags, len(curve)) + curve
+        bank = pack('<3I', 2, 0, 8) + pack('<8I', 0x60000, 2, 0, 36, 32, 1, len(tracks), 68)
+        bank += pack('<IH30x', 2, 1) + tracks
+        clip, = self.motion.clips(bank, 'Test', 0)
+        self.assertEqual((clip.slot, clip.samples, clip.loop), (2, 3, True))
+        np.testing.assert_allclose(clip.tracks['Waist'][2][2], [1, 3, 5])
+        np.testing.assert_allclose(clip.tracks['Waist'][1][0], [np.sqrt(0.5)], atol=1e-6)
+        with self.assertRaisesRegex(ValueError, 'slot 1'):
+            list(self.motion.clips(bank, 'Test', 1))
+        with self.assertRaises(ValueError):
+            list(self.motion.clips(bank[:-1], 'Test', 2))
+
+    def test_reject_wrong_image(self):
+        before = set(bpy.data.objects)
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / 'empty.3ds'
+            path.write_bytes(bytes(1024))
+            with self.assertRaisesRegex(RuntimeError, 'plain Ultra Sun'):
+                bpy.ops.wm.oras_ultra_player(filepath=str(path))
+        self.assertEqual(before, set(bpy.data.objects))
+
+
+
 class ImportTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
