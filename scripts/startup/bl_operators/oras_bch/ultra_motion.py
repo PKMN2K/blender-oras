@@ -90,6 +90,28 @@ def slots(data):
             yield number, last, bool(loop & 1), *sections[1]
 
 
+def _field_scale(tracks):
+    """Keep the repeated field model scale at the offset node only."""
+    def uniform(name):
+        if name not in tracks:
+            return None
+        axes = tracks[name][0]
+        if any(x is None or len(x) != 1 for x in axes):
+            return None
+        value = float(axes[0][0])
+        return value if all(abs(float(x[0]) - value) < 1e-6 for x in axes) else None
+
+    factor = uniform('Offset_Node')
+    if factor is None or factor <= 0 or factor == 1 or uniform('Waist') != factor:
+        return
+    # In ride clips the same uniform size is repeated down the chain.
+    # Blender already inherits this value from Offset_Node. Only remove
+    # repeated constants, preserving animated or independently sized parts.
+    for name, (_, rotation, position) in tracks.items():
+        if name not in {'Offset_Node', 'Origin', 'Loc_Attach'} and uniform(name) == factor:
+            tracks[name] = ([None, None, None], rotation, position)
+
+
 def clips(data, label, slot, root_motion=False, *, allow_empty=False):
     samples = 0
     found = False
@@ -119,6 +141,7 @@ def clips(data, label, slot, root_motion=False, *, allow_empty=False):
             raise ValueError("Truncated GFL2 motion")
         if not tracks:
             continue
+        _field_scale(tracks)
         found = True
         yield Motion(f'{label} {number:03d}', number, last + 1, bool(loop & 1), tracks)
     if not found and not allow_empty:
