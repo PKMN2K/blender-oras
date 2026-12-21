@@ -1,4 +1,4 @@
-# Blender ORAS • 0.4.0
+# Blender ORAS • 0.5.0
 
 This unofficial Blender 4.5.17 LTS fork reads and writes Nintendo 3DS H3D resources and Gen 6 skeletal motions, facial texture animations and material tracks. The commands in **File → Import** and **File → Export** use Blender's built-in startup scripts. They run offline without a converter or SDK.
 
@@ -7,7 +7,7 @@ This unofficial Blender 4.5.17 LTS fork reads and writes Nintendo 3DS H3D resour
 ## Get started
 
 - **Windows distribution** — Extract the entire ZIP to a writable folder, start `blender.exe` and open a copy of your scene. The original Blender executable is bundled with the fork's startup files. An empty portable folder keeps settings local.
-- **Stock Blender 4.3 or 4.5** — In Edit → Preferences → Add-ons, open the menu at the upper right, choose Install from Disk and select `ORAS-IO-0.4.0.zip` intact. It replaces the previous ORAS extension under the same ID. Enable it if necessary. Choose only one installation method.
+- **Stock Blender 4.3 or 4.5** — In Edit → Preferences → Add-ons, open the menu at the upper right, choose Install from Disk and select `ORAS-IO-0.5.0.zip` intact. It replaces the previous ORAS extension under the same ID. Enable it if necessary. Choose only one installation method.
 - **Source** — Build the `oras-bch` branch using Blender's normal build steps. No additional CMake options are needed. For development, copy the two modified startup scripts and the `oras_bch` package into the matching 4.5.17 installation's `4.5/scripts/startup` directory, retaining the relative paths.
 
 ## Import Ultra Sun assets
@@ -65,6 +65,16 @@ To add a separate skeletal bank, select a matching armature, choose the file or 
 
 This is a visual asset importer. Base texture shading, cutouts and static face atlases approximate the game. The importer skips geometry-shader particle points, specialized shaders, material and visibility animation, camera and light tracks, audio and scripts. Map geometry excludes scripted NPC and event placement. Effect locators with a zero bind scale use a unit scale on that axis. The existing ORAS exporters target Gen 6. Ultra Sun export and ROM repacking are unsupported.
 
+
+## Draw a font
+
+1. Press **N** in the 3D Viewport. Under **ORAS → Grease Pencil Font**, choose **New Font Sheet**. Give the family a name. Game Latin includes 94 printable ASCII characters plus 32 accented letters and symbols. Custom accepts up to 512 distinct printable characters from the Unicode Basic Multilingual Plane. Paste any extra letters before creating the sheet. The exporter adds space automatically.
+2. The sheet opens in its own scene. Keep the **Ink** object active and draw on frame 1. In a saved sheet, use **Draw Ink** to enter Draw Mode. Choose a solid round pen. Use the green line as the baseline, the dashed line for lowercase height and the solid upper line for capitals. Leave space below for descenders and above for accents. Keep the complete stroke inside its box.
+3. The arrows move between cells. Click the middle letter to reframe it. **Find** accepts one character. **Sheet** shows the entire page and **Next Blank** finds an unfinished character. Write in any order. A stroke belongs to the box where you draw it.
+4. Save the editable .blend. **Stroke weight** sets the uniform export thickness in ems. **Use pen pressure** scales that thickness by point radius relative to the median on this sheet. **Side spacing** and **Space width** are in thousandths of an em. **Use capitals for blank a–z** maps only undrawn lowercase letters to their capitals.
+5. Choose **Export Font (.ttf)** or **File → Export → Grease Pencil Font**. Only characters with ink are exported. An empty sheet, a stroke crossing a cell boundary or ink beyond the safe area stops the export before replacing an existing file. Reduce weight if the ink is too close to an edge.
+
+The TrueType font contains monochrome outlines. Overlapping strokes merge and rings preserve their holes. Export reads the raw points of visible layers at frame 1 in the sheet's local XY plane. Use drawn strokes for outlines. Material fills, holdouts, textures, modifiers, color, animated frames, ligatures, kerning pairs and script shaping are outside this workflow. Use the eraser to edit the actual lines. The guide labels, paper and other scene objects are excluded.
 
 ## Import SMD files
 
@@ -180,7 +190,7 @@ New containers lack original game-specific metadata, shader binaries and compani
 
 ## Development and tests
 
-On Windows double-click **Check-ORAS.cmd** in the extracted folder to run all four test suites with generated scenes. The log includes deliberately invalid inputs. Check each suite’s final status.
+On Windows double-click **Check-ORAS.cmd** in the extracted folder to run all five test suites with generated scenes. The log includes deliberately invalid inputs. Check each suite’s final status.
 
 From the repository root, with the fork on the executable path, run
 
@@ -189,6 +199,7 @@ blender --background --factory-startup --disable-autoexec --python-exit-code 1 -
 blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/oras/test_import.py
 blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/oras/test_material.py
 blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/oras/test_smd.py
+blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/oras/test_font.py
 python3 tools/oras/package.py --out dist
 ```
 

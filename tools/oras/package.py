@@ -15,14 +15,17 @@ ROOT = Path(__file__).resolve().parents[2]
 STARTUP = ROOT / 'scripts/startup'
 PACKAGE = STARTUP / 'bl_operators/oras_bch'
 SOURCE_HASH = '282b9bfc14065d6341c0d70d83992f80bde09d99e0099bff260c94bbec93803d'
-DIST = 'Blender-ORAS-0.4.0/'
-HELP = """Blender ORAS 0.4.0 | Unofficial Blender 4.5.17 LTS distribution for Windows x64
+DIST = 'Blender-ORAS-0.5.0/'
+HELP = """Blender ORAS 0.5.0 | Unofficial Blender 4.5.17 LTS distribution for Windows x64
 Extract the entire directory and start blender.exe. No extension is required.
 
 Choose File > Import > Ultra Sun Assets for characters, Pokémon, scenery
 and images. Select your plain .3ds or a numbered file in RomFS a/#/#/#.
 Choose Battle or Overworld. Enter an archive ID, a range or all.
 Use Ultra Sun Player for outfit controls. See ORAS-Guide.md for examples.
+
+To draw a font, press N in the 3D Viewport and open ORAS > Grease Pencil
+Font > New Font Sheet. Draw on frame 1, then choose Export Font (.ttf).
 
 For StudioMDL files, open File > Import > Valve StudioMDL Data (.smd).
 Select the reference model and any matching animation SMDs together.
@@ -65,7 +68,7 @@ def digest(source):
 
 
 def extension(out):
-    dest = out / 'ORAS-IO-0.4.0.zip'
+    dest = out / 'ORAS-IO-0.5.0.zip'
     with ZipFile(dest, 'w', ZIP_DEFLATED) as z:
         for p in sorted(PACKAGE.glob('*.py')):
             z.write(p, p.name)
@@ -79,7 +82,7 @@ def windows(source, out):
     with source.open('rb') as f:
         if digest(f) != SOURCE_HASH:
             raise ValueError('Expected the official blender-4.5.17-windows-x64.zip')
-    dest = out / 'Blender-ORAS-0.4.0-Windows-x64.zip'
+    dest = out / 'Blender-ORAS-0.5.0-Windows-x64.zip'
     files = [STARTUP / 'bl_operators/__init__.py', STARTUP / 'bl_ui/space_topbar.py',
              *sorted(PACKAGE.glob('*.py'))]
     patches = {'4.5/scripts/startup/' + p.relative_to(STARTUP).as_posix(): p for p in files}

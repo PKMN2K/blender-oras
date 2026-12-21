@@ -12,7 +12,7 @@ from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatPrope
 from bpy.types import Operator, OperatorFileListElement, Panel
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
-from . import smd_ops
+from . import font_sheet, smd_ops
 from .material_anim import LABEL, TEXTURES
 from .ultra_player import WM_OT_oras_ultra_player
 from .ultra_ops import WM_OT_oras_ultra_assets
@@ -379,7 +379,7 @@ class VIEW3D_PT_oras_materials(Panel):
 
 
 classes = (WM_OT_oras_bch_import, WM_OT_oras_ultra_assets, WM_OT_oras_ultra_player, WM_OT_oras_bch_export,
-           WM_OT_oras_add_track, VIEW3D_PT_oras_materials) + smd_ops.classes
+           WM_OT_oras_add_track, VIEW3D_PT_oras_materials) + smd_ops.classes + font_sheet.classes
 
 
 def menu_import(self, _context):
@@ -390,6 +390,7 @@ def menu_import(self, _context):
 
 
 def menu_export(self, _context):
+    self.layout.operator("wm.oras_font_export", text="Grease Pencil Font (.ttf)")
     self.layout.operator("wm.oras_bch_export", text="Nintendo 3DS ORAS (.bch)").output = 'COMBINED'
     self.layout.operator("wm.oras_bch_export", text="ORAS Material Animation (.bch)").output = 'MATERIAL'
     self.layout.operator("wm.oras_bch_export", text="ORAS Keep Original Shaders").output = 'PRESERVE'

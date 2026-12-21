@@ -10,6 +10,7 @@ Blender ORAS
 This fork of Blender 4.5.17 LTS adds built-in ORAS import and export commands.
 
 - **File → Import → Ultra Sun Assets** imports players, trainers, Pokémon and forms, props, scenery, interface images and skeletal Actions. **Ultra Sun Player** offers outfit and palette controls. [Asset import guide](doc/oras.md#import-ultra-sun-assets)
+- **3D Viewport → N → ORAS → Grease Pencil Font** creates an editable font sheet and exports drawn glyphs as a TrueType font. [Font guide](doc/oras.md#draw-a-font)
 - **File → Import → Valve StudioMDL Data (.smd)** reads a reference model and matching animations together. It also adds skeletal clips to a selected armature. [SMD settings and examples](doc/oras.md#import-smd-files)
 - **File → Import → Nintendo 3DS ORAS** opens a model and its texture and motion packs together. You can also select a rig and import its companions later.
 - **File → Export → Nintendo 3DS ORAS** writes models, textures, skeletal Actions and material animations as BCH v33 or Gen 6 resources.

@@ -32,13 +32,13 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tools/oras/package.py --windows upstream.zip --out dist
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -m zipfile -e dist/Blender-ORAS-0.4.0-Windows-x64.zip dist
+          python -m zipfile -e dist/Blender-ORAS-0.5.0-Windows-x64.zip dist
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Run Blender background tests on Windows
         shell: pwsh
         run: |
-          $dir = Resolve-Path dist/Blender-ORAS-0.4.0
-          foreach ($suite in "export", "import", "material", "smd") {
+          $dir = Resolve-Path dist/Blender-ORAS-0.5.0
+          foreach ($suite in "export", "import", "material", "smd", "font") {
             & "$dir\blender.exe" --background -t 3 --factory-startup --disable-autoexec --python-exit-code 1 --python "$dir\tests\test_$suite.py"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
