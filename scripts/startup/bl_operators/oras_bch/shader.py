@@ -121,11 +121,18 @@ class Graph:
         self.tree.links.new(output, image.inputs[0])
         return output
 
-    def image(self, image):
+    def image(self, image, unit):
         return image
+
+    def filter_coords(self, unit, image, coords):
+        return coords
 
     def texture(self, unit, node, y):
         coords = self.coords(unit, node, y)
+        if coords is not None:
+            filtered = self.filter_coords(unit, node, coords)
+            if filtered is not coords:
+                self.tree.links.new(filtered, node.inputs[0])
         node.location = (-3400, y)
         pair = node.outputs[0], node.outputs[1]
         target = 13 + 2 * unit
@@ -141,11 +148,11 @@ class Graph:
             alt = self.node('TexImage', f'ORAS {unit} • {name}', (-3400, y - (i + 1) * 340))
             alt['oras_swap'], alt['oras_name'] = unit, name
             alt.interpolation, alt.extension = node.interpolation, node.extension
-            alt.image = self.image(images.get(name))
+            alt.image = self.image(images.get(name), unit)
             if not alt.image:
                 self.warnings.add("Some texture swaps need additional images. Import the matching pack")
             if coords is not None:
-                self.tree.links.new(coords, alt.inputs[0])
+                self.tree.links.new(self.filter_coords(unit, alt, coords), alt.inputs[0])
             result = []
             for j in range(2):
                 mix = self.node('MixRGB', f'Sampler {unit} choice {i} • {"Alpha" if j else "RGB"}',

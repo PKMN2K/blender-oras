@@ -114,6 +114,56 @@ class PreviewTests(unittest.TestCase):
         retail.apply(m, None, set())
         self.assertEqual(count, len(bpy.data.images))
 
+    def test_base_colour_upload_and_cache(self):
+        pixels = np.arange(256, dtype=np.uint8).reshape(16, 16)
+        rgba = np.stack([pixels, pixels, pixels, 255 - pixels], axis=-1)
+        src = model.images({'Pigment': (rgba, 0)})['Pigment']
+        original = src.packed_file.data
+        model.attach([self.mat], {'Pigment': src})
+        retail.apply(self.mat, None, set())
+        preview = self.tree.nodes['ORAS light sampler 0'].image
+        self.assertEqual(src.packed_file.data, original)
+        self.assertEqual(export._material_source(self.mat)[0].image, src)
+        # Exercise the packed copy. A stale packed file can look correct until
+        # the first reload, then silently revert to eight bits per channel.
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / 'sampler.png'
+            path.write_bytes(preview.packed_file.data)
+            saved = bpy.data.images.load(str(path))
+            saved.colorspace_settings.name = 'Non-Color'
+            saved.alpha_mode = 'CHANNEL_PACKED'
+            values = np.rint(np.array(saved.pixels[:]) * 255).reshape(16, 16, 4)
+            bpy.data.images.remove(saved)
+        five = (pixels & 248) | (pixels >> 5)
+        six = (pixels & 252) | (pixels >> 6)
+        np.testing.assert_array_equal(values[::-1], np.stack([five, six, five, 255 - pixels], axis=-1))
+        graph = retail.Preview(self.mat, None, set())
+        graph.family = 'POKEMON'
+        self.assertEqual(graph.image(src, 0), preview)
+        full = graph.image(src, 2)
+        self.assertNotEqual(full, preview)
+        np.testing.assert_array_equal(np.rint(np.array(full.pixels[:]) * 255).reshape(16, 16, 4)[::-1], rgba)
+        graph.family = 'TRAINER'
+        self.assertEqual(graph.image(src, 0), full)
+
+    def test_mirror_filter_on_one_axis(self):
+        img = model.images({'Pigment': (np.full((8, 16, 4), 255, np.uint8), 0)})['Pigment']
+        model.attach([self.mat], {'Pigment': img})
+        for wrap, axis, size in [((3, 2), 0, 16), ((2, 3), 1, 8)]:
+            self.mat['oras_wrap'] = list(wrap + (2, 2) * 2)
+            retail.apply(self.mat, None, set())
+            texture = self.tree.nodes['ORAS light sampler 0']
+            self.assertEqual(texture.extension, 'REPEAT')
+            vector = texture.inputs[0].links[0].from_node
+            limit = vector.inputs[axis].links[0].from_node
+            self.assertEqual(limit.type, 'CLAMP')
+            self.assertAlmostEqual(limit.inputs['Min'].default_value, .5 / size)
+            self.assertAlmostEqual(limit.inputs['Max'].default_value, 1 - .5 / size)
+            self.assertNotEqual(vector.inputs[1 - axis].links[0].from_node.type, 'CLAMP')
+        self.mat['oras_wrap'] = [2, 2] * 3
+        retail.apply(self.mat, None, set())
+        self.assertNotIn('ORAS mirror edge 0', self.tree.nodes)
+
     def test_unrecognized(self):
         self.mat['oras_shader'] = 'CustomEffect'
         self.assertFalse(retail.apply(self.mat, None, set()))
@@ -178,5 +228,5 @@ class PreviewTests(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.main(argv=[sys.argv[0]], exit=False, verbosity=2).result
-    if not result.wasSuccessful() or result.testsRun < 10:
+    if not result.wasSuccessful() or result.testsRun < 12:
         raise RuntimeError("ORAS lighting tests failed")

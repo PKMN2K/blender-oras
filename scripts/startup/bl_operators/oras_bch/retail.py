@@ -169,13 +169,18 @@ class Preview(shader.Graph):
             out.append(s('MULTIPLY_ADD', s('GREATER_THAN', a, threshold), s('SUBTRACT', high, low), low))
         return self.vector(*out)
 
-    def image(self, source):
+    def image(self, source, unit):
         # A packed copy lets the sampler interpolate encoded bytes directly,
         # without changing the working image, its alpha mode or the BCH export.
-        if (not source or not source.packed_file or source.is_dirty or
-                (source.colorspace_settings.is_data and source.alpha_mode == 'CHANNEL_PACKED')):
+        if not source or not source.packed_file or source.is_dirty:
             return source
-        digest = self.key(source)
+        # PokePack converts the base texture at upload, before filtering. The
+        # shadow, normal and other families' samplers retain their own precision.
+        rgb565 = (unit == 0 and self.family == 'POKEMON' and
+                  self.mat.get('oras_shader') == '1@PokePack' and not source.is_float)
+        if not rgb565 and source.colorspace_settings.is_data and source.alpha_mode == 'CHANNEL_PACKED':
+            return source
+        digest = self.key(source) + (':565' if rgb565 else '')
         cached = next((img for img in bpy.data.images if img.get('oras_raw_source') == source
                        and img.get('oras_raw_key') == digest), None)
         if cached:
@@ -189,6 +194,17 @@ class Preview(shader.Graph):
         img['oras_raw_key'] = digest
         img.colorspace_settings.name = 'Non-Color'
         img.alpha_mode = 'CHANNEL_PACKED'
+        if rgb565:
+            pixels = np.empty(len(img.pixels), dtype=np.float32)
+            img.pixels.foreach_get(pixels)
+            rgb = pixels.reshape(-1, 4)[:, :3]
+            drop = np.array([3, 2, 3], dtype=np.uint8)
+            high = np.rint(rgb * 255).astype(np.uint8) >> drop
+            # Expand 5/6-bit samples by replicating the most significant bits.
+            rgb[:] = ((high << drop) | (high >> (8 - 2 * drop))) * np.float32(1 / 255)
+            img.pixels.foreach_set(pixels)
+            img.update()
+            img.pack()
         return img
 
     @staticmethod
@@ -218,6 +234,28 @@ class Preview(shader.Graph):
             return coords
         return image.inputs[0].links[0].from_socket if image.inputs[0].is_linked else None
 
+    def filter_coords(self, unit, image, coords):
+        # A folded mirror axis still uses REPEAT so that the other axis can
+        # tile. Keep linear filtering inside the mirrored edge texels. Each
+        # animated texture can have different dimensions.
+        wraps = tuple(self.mat.get('oras_wrap', ())[2 * unit:2 * unit + 2])
+        if (wraps not in ((3, 2), (2, 3)) or not image.image or
+                image.interpolation != 'Linear' or image.extension != 'REPEAT' or
+                self.use_original_uv(unit)):
+            return coords
+        axis = wraps.index(3)
+        size = image.image.size[axis]
+        if not size:
+            return coords
+        half = .5 / size
+        clamp = self.node('Clamp', 'ORAS mirror edge ' + str(unit))
+        clamp.inputs['Min'].default_value = half
+        clamp.inputs['Max'].default_value = 1 - half
+        uv = list(self.split(coords))
+        self.put(clamp.inputs[0], uv[axis])
+        uv[axis] = clamp.outputs[0]
+        return self.vector(*uv)
+
     def use_original_uv(self, unit):
         # On previously authored rigs this link can contain an animated face
         # atlas, an axis correction or a custom projection. Keep it live.
@@ -231,7 +269,7 @@ class Preview(shader.Graph):
         y = 1000
         for unit, original in sorted(units.items()):
             n = self.node('TexImage', f'ORAS light sampler {unit}')
-            n.image = self.image(original.image)
+            n.image = self.image(original.image, unit)
             n['oras_name'] = original.get('oras_name', original.label)
             n.extension, n.interpolation = original.extension, original.interpolation
             if self.use_original_uv(unit) and original.inputs[0].is_linked:

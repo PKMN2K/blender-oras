@@ -1,4 +1,4 @@
-# Blender ORAS • 0.6.0
+# Blender ORAS • 0.6.1
 
 This unofficial Blender 4.5.17 LTS fork reads and writes Nintendo 3DS H3D resources and Gen 6 skeletal motions, facial texture animations and material tracks. The commands in **File → Import** and **File → Export** use Blender's built-in startup scripts. They run offline without a converter or SDK.
 
@@ -7,7 +7,7 @@ This unofficial Blender 4.5.17 LTS fork reads and writes Nintendo 3DS H3D resour
 ## Get started
 
 - **Windows distribution** — Extract the entire ZIP to a writable folder, start `blender.exe` and open a copy of your scene. The original Blender executable is bundled with the fork's startup files. An empty portable folder keeps settings local.
-- **Stock Blender 4.3 or 4.5** — In Edit → Preferences → Add-ons, open the menu at the upper right, choose Install from Disk and select `ORAS-IO-0.6.0.zip` intact. It replaces the previous ORAS extension under the same ID. Enable it if necessary. Choose only one installation method.
+- **Stock Blender 4.3 or 4.5** — In Edit → Preferences → Add-ons, open the menu at the upper right, choose Install from Disk and select `ORAS-IO-0.6.1.zip` intact. It replaces the previous ORAS extension under the same ID. Enable it if necessary. Choose only one installation method.
 - **Source** — Build the `oras-bch` branch using Blender's normal build steps. No additional CMake options are needed. For development, copy the two modified startup scripts and the `oras_bch` package into the matching 4.5.17 installation's `4.5/scripts/startup` directory, retaining the relative paths.
 
 ## Import Ultra Sun assets
@@ -161,6 +161,12 @@ The preview creates an emission output for the computed surface colour. Scene la
 | Restore materials | Remove the lighting nodes and their drivers. Keep the reference data for reuse. |
 
 The panel shows the active material's lighting source. Adjust its **X**, **Y** and **Z** values to change the direction. Reapplying a preset resets the direction.
+
+### Preview texture precision
+
+The opening battle uses RGB565 for the Pokémon base colour. On `1@PokePack` materials the preview reduces packed byte textures in slot 0 to five red, six green and five blue bits before filtering. It preserves alpha. Normal and shadow textures keep their original precision. This conversion runs on preview copies only. Save and pack any newly painted images before reapplying the preview. Existing scenes need the lighting applied again to rebuild the nodes.
+
+For a texture mirrored on one axis and repeated on the other, the sampler limits the folded coordinate to the edge texel centres. This prevents colours from leaking across the mirror seam during linear filtering. Existing custom UV projections stay connected.
 
 ### Lighting references
 
