@@ -45,11 +45,11 @@ def _material_source(mat):
     if not mat or not mat.use_nodes or not mat.node_tree:
         return None, fallback
     nodes = mat.node_tree.nodes
-    if mat.get('oras_preview'):
+    if mat.get('oras_preview') or (mat.get('oras_retail') and 'oras_shader' in mat):
         node = next((n for n in nodes if n.type == 'TEX_IMAGE' and n.get('oras_unit') == 0), None)
         return node if node and node.image else None, fallback
     bsdf = next((node for node in nodes if node.type == 'BSDF_PRINCIPLED' and
-                 any(link.to_node.type == 'OUTPUT_MATERIAL' and link.to_node.is_active_output
+                 any(link.to_node.type == 'OUTPUT_MATERIAL' and (link.to_node.is_active_output or link.to_node.get('oras_previous_output'))
                      for link in node.outputs[0].links)), None)
     if bsdf:
         base = bsdf.inputs['Base Color']
@@ -141,10 +141,13 @@ class Materials:
                 if tex:
                     extra[i - 1] = self._texture(tex.image, color, name, tex['oras_name'])
             material.extra = tuple(extra)
-        if mat and mat.get('oras_preview'):
+        if mat and (mat.get('oras_preview') or mat.get('oras_retail')):
             for swap in mat.node_tree.nodes:
                 if swap.type == 'TEX_IMAGE' and 'oras_swap' in swap:
-                    texname = self._texture(swap.image, color, name, swap['oras_name'])
+                    image = swap.image
+                    if image and image.get('oras_raw_source'):
+                        image = image['oras_raw_source']
+                    texname = self._texture(image, color, name, swap['oras_name'])
                     if texname != swap['oras_name']:
                         raise ValueError("Choose unique ASCII texture names for animated swaps")
         self.scene.materials.append(material)

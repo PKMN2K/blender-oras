@@ -12,7 +12,7 @@ from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatPrope
 from bpy.types import Operator, OperatorFileListElement, Panel
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
-from . import font_sheet, smd_ops
+from . import font_sheet, smd_ops, lighting_ops
 from .material_anim import LABEL, TEXTURES
 from .ultra_player import WM_OT_oras_ultra_player
 from .ultra_ops import WM_OT_oras_ultra_assets
@@ -223,7 +223,11 @@ class WM_OT_oras_bch_import(Operator, ImportHelper):
     import_shadows: BoolProperty(name="Include Shadow Models", default=False,
                                 description="Import separate shadow models as hidden objects")
     preview: BoolProperty(name="Preview PICA Combiners", default=True,
-                          description="Approximate texture stages with Blender nodes and simplified lighting")
+                          description="Preview texture stages with editable Blender nodes")
+    retail_lighting: BoolProperty(name="Omega Ruby Lighting", default=True,
+                                  description="Apply material light tables and display-byte combiners to recognized ORAS shaders")
+    retail_display: BoolProperty(name="Use Standard sRGB Display", default=True,
+                                 description="Switch this scene to Standard sRGB. Restore previous settings from the ORAS panel")
     import_materials: BoolProperty(name="Facial and Material Actions", default=True)
     import_animations: BoolProperty(name="Skeletal Actions", default=True)
     motion_slot: IntProperty(name="Motion Slot", min=0, max=65534, default=0,
@@ -245,6 +249,10 @@ class WM_OT_oras_bch_import(Operator, ImportHelper):
         if self.import_models:
             layout.prop(self, "import_shadows")
             layout.prop(self, "preview")
+            if self.preview:
+                layout.prop(self, "retail_lighting")
+                if self.retail_lighting:
+                    layout.prop(self, "retail_display")
         layout.prop(self, "import_textures")
         layout.prop(self, "import_animations")
         layout.prop(self, "import_materials")
@@ -379,7 +387,7 @@ class VIEW3D_PT_oras_materials(Panel):
 
 
 classes = (WM_OT_oras_bch_import, WM_OT_oras_ultra_assets, WM_OT_oras_ultra_player, WM_OT_oras_bch_export,
-           WM_OT_oras_add_track, VIEW3D_PT_oras_materials) + smd_ops.classes + font_sheet.classes
+           WM_OT_oras_add_track, VIEW3D_PT_oras_materials) + smd_ops.classes + font_sheet.classes + lighting_ops.classes
 
 
 def menu_import(self, _context):

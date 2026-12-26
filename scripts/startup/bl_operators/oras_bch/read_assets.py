@@ -26,6 +26,9 @@ class Material:
     cutout: bool
     colors: dict = field(default_factory=dict)
     tev: dict = field(default_factory=dict)
+    reflection: tuple = ()
+    retail_uv: bool = False
+    rim: tuple = ()
 
 
 @dataclass
@@ -196,7 +199,12 @@ class H3D:
         uv = tuple(v for i in range(3) for v in unpack_from('<B2x5f', self.data, params + 13 + 24 * i))
         if not all(map(isfinite, uv)) or max(wrap) > 3:
             raise ValueError("Invalid texture mapping")
-        frag = dict(read_pica.commands(self.data, params + 0xC8)) if self.uint(params + 0xC8) else {}
+        frag, uniforms = {}, {}
+        if self.uint(params + 0xC8):
+            frag, uniforms, _ = read_pica.registers(self.data, params + 0xC8)
+        rim = tuple(uniforms.get(22, ())[:2])
+        if rim and not (0 < rim[0] <= 128 and 0 <= rim[1] <= 16):
+            rim = ()
         order = (7, 8, 9, 10, 11, 1, 2, 3, 4, 5, 6, 18)
         colors = {key: [v / 255 for v in unpack_from('<4B', self.data, params + 0x58 + 4 * i)]
                   for i, key in enumerate(order)}
@@ -206,8 +214,10 @@ class H3D:
                                for base in (0xC0, 0xC8, 0xD0, 0xD8, 0xF0, 0xF8)],
                        constants=self.uint(params + 0xC0), update=frag.get(0xE0, 0),
                        buffer=frag.get(0xFD, 0), alpha=frag.get(0x104, 0))
+        from . import light_table
         return Material(self.name(at + 40), textures, self.name(params + 0x104), wrap, uv,
-                        bool(frag.get(0x104, 0) & 1), colors, tev)
+                        bool(frag.get(0x104, 0) & 1), colors, tev, light_table.read(self, params),
+                        bool(self.uint(params + 4) & 0xFFFFFF or self.uint(params + 0xB0)), rim)
 
     def model(self, pos):
         name = self.name(pos + 0x84) or 'Model'

@@ -42,7 +42,8 @@ def commands(data, field):
         at += 8 + 4 * (extra + (extra & 1))
 
 
-def _layout(data, field):
+def registers(data, field):
+    """Read shader constants from both mesh and material command streams."""
     regs, uniforms, fixed = {}, {}, {}
     uid, fid, size, values = 0, 0, 4, []
     for reg, value in commands(data, field):
@@ -62,6 +63,11 @@ def _layout(data, field):
             fid = value
         elif reg == 0x235:
             fixed[fid] = _float24([regs.get(j, 0) for j in range(0x233, 0x236)])
+    return regs, uniforms, fixed
+
+
+def _layout(data, field):
+    regs, uniforms, fixed = registers(data, field)
     formats = regs.get(0x201, 0) | (regs.get(0x202, 0) << 32)
     perm = regs.get(0x2BB, 0) | (regs.get(0x2BC, 0) << 32)
     layout = regs.get(0x204, 0) | (regs.get(0x205, 0) << 32)

@@ -1,4 +1,4 @@
-# Blender ORAS • 0.5.0
+# Blender ORAS • 0.6.0
 
 This unofficial Blender 4.5.17 LTS fork reads and writes Nintendo 3DS H3D resources and Gen 6 skeletal motions, facial texture animations and material tracks. The commands in **File → Import** and **File → Export** use Blender's built-in startup scripts. They run offline without a converter or SDK.
 
@@ -7,7 +7,7 @@ This unofficial Blender 4.5.17 LTS fork reads and writes Nintendo 3DS H3D resour
 ## Get started
 
 - **Windows distribution** — Extract the entire ZIP to a writable folder, start `blender.exe` and open a copy of your scene. The original Blender executable is bundled with the fork's startup files. An empty portable folder keeps settings local.
-- **Stock Blender 4.3 or 4.5** — In Edit → Preferences → Add-ons, open the menu at the upper right, choose Install from Disk and select `ORAS-IO-0.5.0.zip` intact. It replaces the previous ORAS extension under the same ID. Enable it if necessary. Choose only one installation method.
+- **Stock Blender 4.3 or 4.5** — In Edit → Preferences → Add-ons, open the menu at the upper right, choose Install from Disk and select `ORAS-IO-0.6.0.zip` intact. It replaces the previous ORAS extension under the same ID. Enable it if necessary. Choose only one installation method.
 - **Source** — Build the `oras-bch` branch using Blender's normal build steps. No additional CMake options are needed. For development, copy the two modified startup scripts and the `oras_bch` package into the matching 4.5.17 installation's `4.5/scripts/startup` directory, retaining the relative paths.
 
 ## Import Ultra Sun assets
@@ -114,7 +114,7 @@ This is an SMD importer. It does not read compiled MDL files, run QC or VMT scri
 
 Some PC files contain only a main model and shadow. Gray materials in that case indicate missing texture files. Select the rig and import the matching PT or texture BCH. Import one color variant at a time. Duplicate image names within a selection use the first matching image.
 
-The material preview uses the primary sampler. The shader reference, three texture names, wrap settings and UV transformations are recorded for re-export through **Imported Settings**. The exporter rebuilds draw calls and uses a simplified material. It does not reproduce all PICA effects, shader code or render layers. Export **Model Only** to keep external texture names when the images are unavailable.
+Use **Omega Ruby Lighting** to preview supported models in Material Preview or Rendered mode. **Imported Settings** records the shader reference, sampler names, wrap settings, material colours, texture stages and UV transformations for re-export. The exporter rebuilds draw calls and uses a simplified material. It does not reproduce all PICA effects, shader code or render layers. Export **Model Only** to keep external texture names when the images are unavailable.
 
 Actions are sampled into editable local location, quaternion and scale curves. The importer checks the skeleton and parent relationships for GF1. A mismatch cancels the import. Use a matching rig with its original axes. **Set Scene to 30 fps** changes the current scene rate. Disable it to adapt Action timing to the existing rate. Select a single slot for large packs.
 
@@ -144,7 +144,37 @@ A rig Action with an integer property named **Expression** can be exported direc
 
 Only bind positions change. Shader programs, GPU commands, materials, lighting tables, texture and animation data, normals, bounds and unrelated sections stay in place. Edits to UVs, weights, normals, other attributes and poses are ignored in this mode. Keep edits inside the original bounds. For topology changes use normal model export. For texture changes use a separate texture export.
 
-**Preview PICA Combiners** reconstructs the six texture environment stages, channel operands, scales, buffer updates and alpha test with Blender nodes. The viewport uses Blender lighting and simplified primary and secondary fragment colors. Custom game vertex programs, lighting lookup tables, framebuffer effects, precision and sampler behavior can change the result. Disable the preview on import for a simpler node graph. **Imported Settings** on normal model export writes saved combiner words and material colors along with sampler and UV metadata. Only **Keep Original Shaders** preserves the complete original rendering data. Avoid editing generated metadata or renaming its targets.
+## Omega Ruby lighting
+
+**File → Import → Nintendo 3DS ORAS** enables **Preview PICA Combiners** and **Omega Ruby Lighting** by default. For a model stored separately from its images, select the model PC and its texture PT together. For an existing project, select a mesh or its armature and open **3D Viewport → N → ORAS → Omega Ruby Lighting**. Choose **Apply to Selected ORAS Models**. Switch to Material Preview or Rendered mode.
+
+The preview creates an emission output for the computed surface colour. Scene lamps and the studio HDRI would otherwise light the model twice. The original output stays in the material. **Restore materials** reactivates it. Materials shared with unselected objects remain shared. Make a single-user copy first if those objects need different lighting. Reapply after replacing or painting a packed texture.
+
+**Use Standard sRGB Display** applies to the whole scene. It sets Standard, the neutral look, zero exposure, unit gamma, no curves and no dithering. Disable this import option to keep your colour grading. For existing scenes, use **Standard sRGB** for the comparison and **Restore display** to return to the previous settings.
+
+| Control | Preview |
+|---|---|
+| Pokémon near / far | Use the two directions measured in the opening battle. Standard PokePack materials decode object-space normal maps in game coordinates. Surfaces without a normal map use geometry normals. |
+| Battle trainer | Use the character light, material shadow and gloss curves and the projected highlight texture when present. |
+| Field character | Use the field colour sampler and the field lighting response. This keeps a projection placeholder out of the base colour. |
+| Prop | Use a Route 101 daylight reference with diffuse, ambient and available vertex colours. Select this manually for ordinary textured props imported from GLB. |
+| Restore materials | Remove the lighting nodes and their drivers. Keep the reference data for reuse. |
+
+The panel shows the active material's lighting source. Adjust its **X**, **Y** and **Z** values to change the direction. Reapplying a preset resets the direction.
+
+### Lighting references
+
+Native materials can carry their own shadow, highlight and linear reflection tables. The reader resolves each set and sampler by name and decodes the signed lighting input into a 256-entry table with an intercept and slope in each entry. The preview retains full precision until the texture combiner rounds each channel to eight bits. It also reads the material's rim parameters where present.
+
+If the panel says **Estimated curve**, select the rig and click **Load Lighting Reference**. Select a matching local BCH, PC, BIN or MM model with tables. Alternatively, choose a readable, unencrypted Omega Ruby image or a numbered file inside the extracted RomFS tree. For ROM input, the **Pokémon model archive index** selects a specific model in `a/0/0/8`. Leave it at zero for automatic selection. The loader only reads the requested files locally.
+
+Automatic selection recognizes the names Pikachu, Clefairy, Lapras, Eevee and Mewtwo. For other custom Pokémon it compares the material stages with Mudkip and Torchic. Trainer and field presets use actor references from the respective archives. A borrowed response is an artistic match. Inspect the donor model and material in the panel. To change it, enable **Replace existing tables** in the reference picker. If a material is untagged, apply its family first. The reference is stored in the working material. The original model and the source ROM stay unchanged.
+
+### Scope of the preview
+
+The preview covers common PokePack, BattleChar, FieldChar and DefaultShader materials. Unknown effect programs retain the earlier combiner preview. Regular model export continues to use the source images and saved material settings. Borrowed preview data stays in Blender. Use **Keep Original Shaders** for position-only edits that must preserve the original rendering data.
+
+The lighting response of a complete frame also depends on the camera, pose, scene light changes, shader-specific vertex processing, projected shadows, texture sampling, anti-aliasing and post-processing. The presets represent individual scenes. Posed normal maps track the change in the surface normal and approximate twist around that normal. Blender evaluates the rim across the surface, while the handheld interpolates vertex results. Test the final appearance on the target renderer.
 
 ## Replace a motion used by ORAS
 
@@ -190,7 +220,7 @@ New containers lack original game-specific metadata, shader binaries and compani
 
 ## Development and tests
 
-On Windows double-click **Check-ORAS.cmd** in the extracted folder to run all five test suites with generated scenes. The log includes deliberately invalid inputs. Check each suite’s final status.
+On Windows double-click **Check-ORAS.cmd** in the extracted folder to run all six test suites with generated scenes. The log includes deliberately invalid inputs. Check each suite’s final status.
 
 From the repository root, with the fork on the executable path, run
 
@@ -198,6 +228,7 @@ From the repository root, with the fork on the executable path, run
 blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/oras/test_export.py
 blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/oras/test_import.py
 blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/oras/test_material.py
+blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/oras/test_lighting.py
 blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/oras/test_smd.py
 blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/oras/test_font.py
 python3 tools/oras/package.py --out dist

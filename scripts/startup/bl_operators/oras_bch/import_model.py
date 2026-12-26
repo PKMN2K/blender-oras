@@ -137,6 +137,13 @@ def _material(spec, loaded, missing):
     mat['oras_wrap'] = list(spec.wrap)
     mat['oras_colors'] = json.dumps(spec.colors)
     mat['oras_tev'] = json.dumps(spec.tev)
+    if getattr(spec, 'rim', ()):
+        mat['oras_rim'] = spec.rim
+    if getattr(spec, 'retail_uv', False):
+        mat['oras_retail_uv'] = True
+    if getattr(spec, 'reflection', ()):
+        from .retail import assign_table
+        assign_table(mat, spec.reflection)
     tree = mat.node_tree
     shader = next(n for n in tree.nodes if n.type == 'BSDF_PRINCIPLED')
     shader.inputs['Roughness'].default_value = 0.8
@@ -272,6 +279,10 @@ def _mesh(context, spec, material, rig, bones, world, scale):
     if normals:
         mesh.polygons.foreach_set('use_smooth', np.ones(len(faces), dtype=bool))
         mesh.normals_split_custom_set_from_vertices(normals)
+        if material.get('oras_shader') == '1@PokePack':
+            rest = mesh.attributes.new(name='ORAS_Rest', type='FLOAT_VECTOR', domain='POINT')
+            rest.data.foreach_set('vector', np.asarray(normals, dtype=np.float32).ravel())
+            material['oras_rest_normal'] = True
     loops = np.asarray(originals)[np.asarray(faces).ravel()]
     for unit in range(3):
         if unit + 4 in attrs:
@@ -287,6 +298,7 @@ def _mesh(context, spec, material, rig, bones, world, scale):
         rgba[:, :attrs[3].shape[1]] = attrs[3][originals]
         color = mesh.color_attributes.new(name='Color', type='FLOAT_COLOR', domain='POINT')
         color.data.foreach_set('color', rgba.ravel())
+        material['oras_vertex_color'] = True
     if rig:
         obj.parent = rig
         groups = {}

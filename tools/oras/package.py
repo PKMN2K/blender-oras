@@ -15,8 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 STARTUP = ROOT / 'scripts/startup'
 PACKAGE = STARTUP / 'bl_operators/oras_bch'
 SOURCE_HASH = '282b9bfc14065d6341c0d70d83992f80bde09d99e0099bff260c94bbec93803d'
-DIST = 'Blender-ORAS-0.5.0/'
-HELP = """Blender ORAS 0.5.0 | Unofficial Blender 4.5.17 LTS distribution for Windows x64
+DIST = 'Blender-ORAS-0.6.0/'
+HELP = """Blender ORAS 0.6.0 | Unofficial Blender 4.5.17 LTS distribution for Windows x64
 Extract the entire directory and start blender.exe. No extension is required.
 
 Choose File > Import > Ultra Sun Assets for characters, Pokémon, scenery
@@ -36,6 +36,8 @@ Use File > Import > Nintendo 3DS ORAS. Select a model, texture pack and
 motion pack together, or select an imported rig and add the companions later.
 Choose Actions in the Action Editor. Set Motion Slot to 0 for all clips.
 Press N in the 3D Viewport and open ORAS to edit facial and material keys.
+Use ORAS > Omega Ruby Lighting to preview selected models, load a lighting
+reference and switch the scene to Standard sRGB. See ORAS-Guide.md.
 Use Export > ORAS Material Animation to write only the material companion.
 Export > ORAS Keep Original Shaders updates bind positions in a model copy.
 Select the mesh or armature. Open File > Export > Nintendo 3DS ORAS.
@@ -68,7 +70,7 @@ def digest(source):
 
 
 def extension(out):
-    dest = out / 'ORAS-IO-0.5.0.zip'
+    dest = out / 'ORAS-IO-0.6.0.zip'
     with ZipFile(dest, 'w', ZIP_DEFLATED) as z:
         for p in sorted(PACKAGE.glob('*.py')):
             z.write(p, p.name)
@@ -82,7 +84,7 @@ def windows(source, out):
     with source.open('rb') as f:
         if digest(f) != SOURCE_HASH:
             raise ValueError('Expected the official blender-4.5.17-windows-x64.zip')
-    dest = out / 'Blender-ORAS-0.5.0-Windows-x64.zip'
+    dest = out / 'Blender-ORAS-0.6.0-Windows-x64.zip'
     files = [STARTUP / 'bl_operators/__init__.py', STARTUP / 'bl_ui/space_topbar.py',
              *sorted(PACKAGE.glob('*.py'))]
     patches = {'4.5/scripts/startup/' + p.relative_to(STARTUP).as_posix(): p for p in files}

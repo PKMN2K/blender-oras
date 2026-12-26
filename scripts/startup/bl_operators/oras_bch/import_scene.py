@@ -76,16 +76,24 @@ def load(context, op):
         if assets.material_clips and not target:
             raise ValueError("Select a matching armature or include the model with its material animations")
         if assets.models:
-            from . import shader
+            from . import shader, retail
             animated = {track.material for clip in assets.material_clips for track in clip.tracks}
             for mat in {obj.active_material for obj in objects if obj.active_material}:
                 mat['oras_use_tev'] = op.preview
+                if op.preview and getattr(op, 'retail_lighting', True) and retail.profile(mat):
+                    mat['oras_retail'] = True
                 if op.preview and mat.get('oras_name') not in animated:
                     shader.build(mat, target, assets.warnings)
         if missing:
             assets.warnings.add(f"{len(missing)} texture references have no matching image. Import the texture pack with the rig selected")
         if loaded and not assets.models:
-            bound = import_model.attach(_materials(context, target), loaded)
+            materials = _materials(context, target)
+            bound = import_model.attach(materials, loaded)
+            if bound:
+                from . import retail
+                for mat in materials:
+                    if mat.get('oras_retail'):
+                        retail.apply(mat, target, assets.warnings)
             if not bound:
                 assets.warnings.add("Textures were packed without a matching material on the selection")
         if assets.material_clips:
@@ -105,6 +113,9 @@ def load(context, op):
                 o.select_set(True)
             if visible:
                 context.view_layer.objects.active = visible[0]
+        if (getattr(op, 'retail_display', False) and
+                any(obj.active_material and obj.active_material.get('oras_retail') for obj in objects)):
+            retail.display(scene)
     except Exception:
         if context.mode == 'EDIT_ARMATURE':
             bpy.ops.object.mode_set(mode='OBJECT')

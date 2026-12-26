@@ -31,7 +31,7 @@ def _member(f, start, size, index, limit=None):
 
     header = read(0, 24)
     if header[:4] != b'CRAG':
-        raise ValueError("Expected an extracted Ultra Sun GARC")
+        raise ValueError("Expected an extracted GARC")
     directory = _u32(header, 4)
     data_start = _u32(header, 16)
     table = read(directory, 12)
@@ -57,18 +57,20 @@ def _member(f, start, size, index, limit=None):
     return read(data_start + begin, size_to_read) if size_to_read else b''
 
 
-def _romfs(f):
+def _romfs(f, *, omega_ruby=False):
+    game = "Omega Ruby" if omega_ruby else "Ultra Sun"
+    code = b"CTR-P-ECRA" if omega_ruby else b"CTR-P-A2AA"
     header = _read(f, 0x100, 0x28)
     if header[:4] != b'NCSD':
-        raise ValueError("Choose a plain Ultra Sun .3ds file or an extracted GARC")
+        raise ValueError(f"Choose a plain {game} .3ds file or an extracted GARC")
     partition = _u32(header, 0x20) * 512
     content = _read(f, partition + 0x100, 0xc0)
-    if content[:4] != b'NCCH' or content[0x50:0x5a] != b'CTR-P-A2AA':
-        raise ValueError("Expected Pokémon Ultra Sun (CTR-P-A2AA)")
+    if content[:4] != b'NCCH' or content[0x50:0x5a] != code:
+        raise ValueError(f"Expected Pokémon {game} ({code.decode()})")
     start = partition + _u32(content, 0xb0) * 512
     ivfc = _read(f, start, 0x60)
     if ivfc[:4] != b'IVFC' or _u32(ivfc, 0x4c) != 12:
-        raise ValueError("Requires a readable, unencrypted Ultra Sun RomFS")
+        raise ValueError(f"Requires a readable, unencrypted {game} RomFS")
     base = start + ((0x60 + _u32(ivfc, 8) + 4095) & ~4095)
     header = _read(f, base, 40)
     if _u32(header, 0) != 40:
@@ -101,10 +103,10 @@ def _romfs(f):
 
 
 @contextmanager
-def source(path):
+def source(path, *, omega_ruby=False):
     if path.suffix.lower() == '.3ds':
         with path.open('rb') as f:
-            yield _romfs(f)
+            yield _romfs(f, omega_ruby=omega_ruby)
         return
     if path.is_dir():
         root = path if path.name == 'a' else path / 'a'

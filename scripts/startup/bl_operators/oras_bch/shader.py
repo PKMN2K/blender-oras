@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Editable PICA texture environments. Game vertex programs and light LUTs are not run."""
+"""Editable PICA texture environments and optional ORAS lighting."""
 
 import json
 from math import sin, cos
@@ -17,6 +17,8 @@ def _rgba(word):
 
 
 class Graph:
+    tag = "oras_generated"
+
     def __init__(self, mat, rig, warnings):
         self.mat = mat
         self.tree = mat.node_tree
@@ -29,12 +31,12 @@ class Graph:
         self.stage = -1
         self.row = 0
         for node in list(self.tree.nodes):
-            if node.get('oras_generated'):
+            if node.get(self.tag):
                 self.tree.nodes.remove(node)
 
     def node(self, kind, label='', at=None):
         node = self.tree.nodes.new("ShaderNode" + kind)
-        node['oras_generated'] = True
+        node[self.tag] = True
         if label:
             node.name = node.label = label
         if at is None:
@@ -63,7 +65,7 @@ class Graph:
         uv = self.mat.get('oras_uv', (0, 1, 1, 0, 0, 0) * 3)
         mode, sx, sy, angle, tx, ty = uv[unit * 6:unit * 6 + 6]
         animated = any(i in self.channels for i in range(first, first + 3))
-        if not animated and unit == 0:
+        if not animated and unit == 0 and self.tag == 'oras_generated':
             return image.inputs[0].links[0].from_socket if image.inputs[0].is_linked else None
         if not sx and not sy:
             sx, sy = 1, 1
@@ -119,6 +121,9 @@ class Graph:
         self.tree.links.new(output, image.inputs[0])
         return output
 
+    def image(self, image):
+        return image
+
     def texture(self, unit, node, y):
         coords = self.coords(unit, node, y)
         node.location = (-3400, y)
@@ -127,7 +132,7 @@ class Graph:
         if target not in self.channels:
             return pair, 1
         names = self.channels[target][1]
-        images = {img.get('oras_name', img.name): img for img in bpy.data.images}
+        images = {img.get('oras_name', img.name): img for img in bpy.data.images if not img.get('oras_raw_source')}
         if len(names) > 128:
             self.warnings.add("Only the first 128 texture choices are previewed per sampler")
         for i, name in enumerate(names[:128]):
@@ -136,7 +141,7 @@ class Graph:
             alt = self.node('TexImage', f'ORAS {unit} • {name}', (-3400, y - (i + 1) * 340))
             alt['oras_swap'], alt['oras_name'] = unit, name
             alt.interpolation, alt.extension = node.interpolation, node.extension
-            alt.image = images.get(name)
+            alt.image = self.image(images.get(name))
             if not alt.image:
                 self.warnings.add("Some texture swaps need additional images. Import the matching pack")
             if coords is not None:
@@ -201,7 +206,7 @@ class Graph:
                 for i in range(1 if not mode else 3 if mode in (4, 8, 9) else 2)]
         m = self.math
         if not mode and factor == 1:
-            return args[0]
+            return self.quantize(args[0])
         a = args[0]
         if mode in (1, 2, 5):
             a = m({1: 'MULTIPLY', 2: 'ADD', 5: 'SUBTRACT'}[mode], a, args[1])
@@ -218,9 +223,31 @@ class Graph:
             a = m('MULTIPLY', m('MINIMUM', m('ADD', a, args[1]), 1), args[2])
         elif mode:
             self.warnings.add("Unknown combiner mode approximated with its first input")
+        a = self.quantize(a)
         if factor != 1:
             a = m('MULTIPLY', a, factor)
         return m('MAXIMUM', 0, m('MINIMUM', a, 1))
+
+    def alpha_test(self, alpha, tev):
+        test = tev.get('alpha', 0)
+        if test & 1:
+            fn, ref = (test >> 4) & 7, ((test >> 8) & 255) / 255
+            n = self.node('Math', 'PICA Alpha Test')
+            if fn < 2:
+                n.operation = 'ADD'
+                n.inputs[0].default_value, n.inputs[1].default_value = fn, 0
+            else:
+                n.operation = ('COMPARE', 'COMPARE', 'LESS_THAN', 'GREATER_THAN',
+                               'GREATER_THAN', 'LESS_THAN')[fn - 2]
+                self.tree.links.new(alpha, n.inputs[0])
+                n.inputs[1].default_value, n.inputs[2].default_value = ref, .5 / 255
+            alpha = n.outputs[0]
+            if fn in (3, 5, 7):
+                alpha = self.math('SUBTRACT', 1, alpha)
+        return alpha
+
+    def quantize(self, value):
+        return value
 
     def run(self):
         bsdf = next((n for n in self.tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
@@ -260,21 +287,7 @@ class Graph:
         self.tree.links.new(result[0], bsdf.inputs['Base Color'])
         if mat.get('oras_cutout', True) or 9 in self.channels:
             alpha = result[1]
-            test = tev.get('alpha', 0)
-            if test & 1:
-                fn, ref = (test >> 4) & 7, ((test >> 8) & 255) / 255
-                n = self.node('Math', 'PICA Alpha Test')
-                if fn < 2:
-                    n.operation = 'ADD'
-                    n.inputs[0].default_value, n.inputs[1].default_value = fn, 0
-                else:
-                    n.operation = ('COMPARE', 'COMPARE', 'LESS_THAN', 'GREATER_THAN',
-                                   'GREATER_THAN', 'LESS_THAN')[fn - 2]
-                    self.tree.links.new(alpha, n.inputs[0])
-                    n.inputs[1].default_value, n.inputs[2].default_value = ref, .5 / 255
-                alpha = n.outputs[0]
-                if fn in (3, 5, 7):
-                    alpha = self.math('SUBTRACT', 1, alpha)
+            alpha = self.alpha_test(alpha, tev)
             self.tree.links.new(alpha, bsdf.inputs['Alpha'])
         if 7 in self.channels:
             self.tree.links.new(self.color(7, [0, 0, 0, 1])[0], bsdf.inputs['Emission Color'])
@@ -283,4 +296,8 @@ class Graph:
 
 
 def build(mat, rig, warnings):
+    if mat.get('oras_retail'):
+        from . import retail
+        if retail.apply(mat, rig, warnings):
+            return
     Graph(mat, rig, warnings).run()

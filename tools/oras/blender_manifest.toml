@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "oras_bch"
-version = "0.5.0"
+version = "0.6.0"
 name = "ORAS Model and Motion Import and Export"
 tagline = "Import ORAS, Ultra Sun and SMD assets and draw TrueType fonts"
 maintainer = "PKMN2K"
@@ -11,4 +11,4 @@ blender_version_min = "4.3.0"
 license = ["SPDX:GPL-3.0-or-later"]
 
 [permissions]
-files = "Read Ultra Sun, SMD and ORAS assets and export ORAS assets and TrueType fonts"
+files = "Read local models and game data and export 3D assets and fonts"
