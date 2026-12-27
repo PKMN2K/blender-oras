@@ -178,6 +178,86 @@ class PreviewTests(unittest.TestCase):
         self.assertTrue(warnings)
         self.assertEqual(self.mat['oras_light_status'], 'Estimated curve')
 
+    def test_inspection_and_battle_views(self):
+        mat = self.mat
+        self.assertFalse(retail.portrait(mat))
+        mat['oras_light_reference'] = 'Reference / Skin'
+        mat['oras_portrait_direction'] = (-.5, .75, -.45)
+        for side, expected in [('AUTO', True), ('NEAR', False), ('FAR', False), ('PORTRAIT', True)]:
+            self.assertEqual(bpy.ops.wm.oras_lighting(mode='POKEMON', side=side), {'FINISHED'})
+            self.assertEqual(retail.portrait(mat), expected)
+            key = self.tree.nodes['ORAS Key']
+            direction = [port.default_value for port in key.inputs]
+            x, y, z = retail.SUN
+            np.testing.assert_allclose(direction, mat['oras_portrait_direction'] if expected else
+                                       (x, -y if side == 'FAR' else y, z))
+            norm = key.outputs[0].links[0].to_node
+            self.assertEqual(norm.operation, 'NORMALIZE')
+            if expected:
+                view = norm.outputs[0].links[0].to_node
+                self.assertEqual((view.convert_from, view.convert_to), ('CAMERA', 'WORLD'))
+        mat['oras_retail_uv'] = True
+        bpy.ops.wm.oras_lighting(mode='AUTO', side='AUTO')
+        self.assertFalse(retail.portrait(mat))
+
+    def test_shared_shadow_is_local_to_rig_and_portrait(self):
+        body, eye, other = self.mat.copy(), self.mat, self.mat.copy()
+        body['oras_name'], eye['oras_name'], other['oras_name'] = 'BodyA', 'Eye', 'Eye'
+        eye['oras_light_reference'] = 'Model / Eye'
+        original = eye['oras_reflection']
+        skin = ('Skin', [2750] * 256)
+        spec = reader.Material('Skin', (), '1@PokePack', (), (), False, reflection=[skin, None, None])
+        lens = reader.Material('Lens', (), '1@PokePack', (), (), False, reflection=json.loads(original))
+        targets = {body: (self.obj, None), eye: (self.obj, None), other: (None, None)}
+        lighting_ops.portrait_shadows(targets, {body: ('Model', spec), eye: ('Model', lens), other: ('Model', lens)})
+        self.assertNotIn('oras_portrait_shadow', other)
+        self.assertEqual(json.loads(eye['oras_portrait_shadow'])[1], skin[1])
+        for side, expected in [('PORTRAIT', 2750 / 4095), ('FAR', 0)]:
+            bpy.ops.wm.oras_lighting(mode='POKEMON', side=side)
+            image = self.tree.nodes['ORAS LUT Intercept'].image
+            self.assertAlmostEqual(image.pixels[0], expected, places=6)
+            self.assertEqual(eye['oras_reflection'], original)
+        lighting_ops.portrait_shadows(targets, {eye: ('Another', lens)})
+        self.assertNotIn('oras_portrait_shadow', eye)
+
+    def test_authored_projection_and_bind_normals(self):
+        mat, tree = self.mat, self.tree
+        self.obj.data.attributes.new('BindNormal', 'FLOAT_VECTOR', 'POINT')
+        uv = tree.nodes.new('ShaderNodeTexCoord').outputs['UV']
+        image = model.images({'SurfaceNor': (np.full((8, 8, 4), 128, np.uint8), 0)})['SurfaceNor']
+        normal = tree.nodes.new('ShaderNodeTexImage')
+        normal['oras_unit'], normal.image = 2, image
+        tree.links.new(uv, normal.inputs[0])
+        bpy.ops.wm.oras_lighting(mode='POKEMON', side='PORTRAIT')
+        self.assertEqual(tree.nodes['ORAS rest normal'].attribute_name, 'BindNormal')
+        self.assertEqual(tree.nodes['ORAS light sampler 2'].inputs[0].links[0].from_socket, uv)
+        for name in ('Visibility', 'Belly'):
+            self.obj.data.attributes.new(name, 'FLOAT', 'POINT')
+        mat['oras_name'] = 'Body'
+        bpy.ops.wm.oras_lighting(mode='POKEMON', side='PORTRAIT')
+        self.assertEqual(tree.nodes['ORAS visibility mask'].attribute_name, 'Visibility')
+        self.assertEqual(tree.nodes['ORAS underside fill'].attribute_name, 'Belly')
+        bpy.ops.wm.oras_lighting(mode='POKEMON', side='FAR')
+        self.assertNotIn('ORAS visibility mask', tree.nodes)
+        self.obj.data.attributes.new('ORAS_Rest', 'FLOAT_VECTOR', 'POINT')
+        bpy.ops.wm.oras_lighting(mode='POKEMON', side='PORTRAIT')
+        self.assertEqual(tree.nodes['ORAS rest normal'].attribute_name, 'ORAS_Rest')
+
+    def test_animated_emission_reaches_output(self):
+        rig = self.obj
+        rig['oras_channels'] = json.dumps({'Pulse': ['Face', 7, []]})
+        rig['Pulse'] = [0., 0., 0., 1.]
+        for value in (0., .75, 0.):
+            rig['Pulse'][0] = value
+            rig.update_tag()
+            retail.apply(self.mat, rig, set())
+            bpy.context.view_layer.update()
+            rgb = self.tree.nodes['ORAS lit colour'].inputs[0].links[0].from_node
+            self.assertEqual(rgb.operation, 'ADD')
+            self.assertAlmostEqual(rgb.inputs[1].links[0].from_socket.default_value[0], value)
+        retail.clear(self.mat)
+        self.assertFalse(self.tree.animation_data.drivers)
+
     def test_alpha_and_buffer(self):
         # Use a flat sampler, copy it to the delayed buffer, then read it.
         m = self.mat
@@ -228,5 +308,5 @@ class PreviewTests(unittest.TestCase):
 
 if __name__ == '__main__':
     result = unittest.main(argv=[sys.argv[0]], exit=False, verbosity=2).result
-    if not result.wasSuccessful() or result.testsRun < 12:
+    if not result.wasSuccessful() or result.testsRun < 16:
         raise RuntimeError("ORAS lighting tests failed")

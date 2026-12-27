@@ -17,6 +17,8 @@ FAMILIES = {'1@PokePack': 'POKEMON', '0@PokePack': 'POKEMON', '0@BattleChar': 'T
             '0@FieldChar': 'FIELD', '0@DefaultShader': 'PROP'}
 # World-space directions in Blender axes, after undoing the game camera.
 SUN = (.11027, .32371, .93964)
+# Blender shader camera coordinates, with -Z pointing back towards the viewer.
+PORTRAIT = (-.365, .825, -.432)
 KEYS = {'TRAINER': (.707107, .707107, 0), 'FIELD': (0, -.707107, .707107),
         'PROP': (0, 0, 1), 'POKEMON': SUN}
 
@@ -53,6 +55,18 @@ def automatic(mat):
 def profile(mat):
     explicit = mat.get('oras_retail_family', 'AUTO')
     return automatic(mat) if explicit == 'AUTO' else explicit
+
+
+def portrait(mat):
+    """A front-lit inspection view for authored models without native light tables."""
+    if profile(mat) != 'POKEMON':
+        return False
+    view = mat.get('oras_pokemon_view', 'AUTO')
+    if view != 'AUTO':
+        return view == 'PORTRAIT'
+    return (mat.get('oras_shader') == '1@PokePack' and not mat.get('oras_retail_uv') and
+            'oras_light_direction' not in mat and
+            (not mat.get('oras_reflection') or bool(mat.get('oras_light_reference'))))
 
 
 def clear(mat):
@@ -260,6 +274,8 @@ class Preview(shader.Graph):
         # On previously authored rigs this link can contain an animated face
         # atlas, an axis correction or a custom projection. Keep it live.
         return (not self.native or 'oras_uv' not in self.mat or
+                (self.mat.get('oras_bind_normal') and
+                 not any(i in self.channels for i in range(19 + 3 * unit, 22 + 3 * unit))) or
                 (self.mat.get('oras_lighting') and
                  (unit == 0 or self.family == 'FIELD') and
                  not any(i in self.channels for i in range(19 + 3 * unit, 22 + 3 * unit))))
@@ -284,6 +300,12 @@ class Preview(shader.Graph):
     def response(self, x):
         s, m = self.scalar, self.math
         data = self.mat.get('oras_reflection')
+        if portrait(self.mat) and data and self.mat.get('oras_portrait_shadow'):
+            # The atlas border and the surrounding skin share a shadow band.
+            # Keep the face's own gloss and the other source tables intact.
+            tables = json.loads(data)
+            tables[0] = json.loads(self.mat['oras_portrait_shadow'])
+            data = json.dumps(tables, separators=(',', ':'))
         if not data:
             self.mat['oras_light_status'] = 'Estimated curve'
             self.warnings.add("Some surfaces use an estimated curve. Load a matching lighting reference for original tables")
@@ -306,15 +328,33 @@ class Preview(shader.Graph):
             rows.append(n.outputs[0])
         return m('MAXIMUM', 0, m('MINIMUM', 1, m('ADD', rows[0], m('MULTIPLY', rows[1], delta))))
 
+    def contact(self, dot, shade):
+        # Some authored skins have a soft visibility mask with a separate
+        # underside fill weight. Apply these to the shadow band only.
+        s = self.scalar
+        visibility = self.node('Attribute', 'ORAS visibility mask')
+        visibility.attribute_name = 'Visibility'
+        fill = self.node('Attribute', 'ORAS underside fill')
+        fill.attribute_name = 'Belly'
+        light = s('MULTIPLY_ADD', dot, .045, .256)
+        limit = s('MULTIPLY_ADD', visibility.outputs['Fac'], .49, light)
+        band = s('MULTIPLY_ADD', limit, 20, -9.5, clamp=True)
+        shadow = s('MINIMUM', shade, band)
+        return s('MULTIPLY_ADD', fill.outputs['Fac'], s('SUBTRACT', band, shadow), shadow, clamp=True)
+
     def illuminate(self, sources, units):
         s, m = self.scalar, self.math
         kind = self.family
         self.stage, self.row = -2, 0
         self.mat['oras_light_status'] = 'Material tables' if kind != 'PROP' else 'Field diffuse'
         key = self.node('CombineXYZ', 'ORAS Key', (-2710, 1090))
-        for i, value in enumerate(self.mat.get('oras_light_direction', KEYS[kind])):
+        direction = (self.mat.get('oras_portrait_direction', PORTRAIT) if self.portrait
+                     else self.mat.get('oras_light_direction', KEYS[kind]))
+        for i, value in enumerate(direction):
             key.inputs[i].default_value = value
         key = m('NORMALIZE', key.outputs[0])
+        if self.portrait:
+            key = self.transform(key, 'CAMERA', 'WORLD')
         normal = self.normal
         if kind == 'POKEMON' and 2 in units and units[2].image and (
                 self.mat.get('oras_shader') == '1@PokePack' or
@@ -324,9 +364,9 @@ class Preview(shader.Graph):
             x, y, z = self.split(m('SUBTRACT', m('MULTIPLY', sources[5][0], 2), 1))
             normal = self.vector(x, s('MULTIPLY', -1, z), y)
             key = self.transform(key, 'WORLD', 'OBJECT')
-            if self.mat.get('oras_rest_normal'):
+            if self.mat.get('oras_rest_normal') or self.mat.get('oras_bind_normal'):
                 rest = self.node('Attribute', 'ORAS rest normal')
-                rest.attribute_name = 'ORAS_Rest'
+                rest.attribute_name = 'BindNormal' if self.mat.get('oras_bind_normal') else 'ORAS_Rest'
                 n = m('NORMALIZE', rest.outputs['Vector'])
                 p = self.transform(self.normal, 'WORLD', 'OBJECT')
                 mid = m('NORMALIZE', m('ADD', p, n))
@@ -340,6 +380,12 @@ class Preview(shader.Graph):
             spec = self.vector(0, 0, 0)
         else:
             spec = self.response(dot)
+            if self.portrait and self.mat.get('oras_shader') == '1@PokePack':
+                # Reduce the additive gloss in the inspection view only.
+                spec = m('MULTIPLY', spec, self.vector(1, .18, 1))
+                if self.mat.get('oras_portrait_contact'):
+                    shade, gloss, ramp = self.split(spec)
+                    spec = self.vector(self.contact(dot, shade), gloss, ramp)
             diffuse = 0 if kind == 'FIELD' else diffuse
             ambient = {'FIELD': 254, 'TRAINER': 127, 'POKEMON': 0}[kind] / 255
             lit = s('MULTIPLY_ADD', diffuse, 254 / 255, ambient, clamp=True)
@@ -365,6 +411,7 @@ class Preview(shader.Graph):
     def run(self, family):
         mat, tree = self.mat, self.tree
         self.family = family
+        self.portrait = portrait(mat)
         if not self.colors and mat.get('oras_reference_colors'):
             self.colors = json.loads(mat['oras_reference_colors'])
         self.stage = -3
@@ -395,6 +442,8 @@ class Preview(shader.Graph):
             # The primary alpha consumed by the additive edge stage is the
             # view-dependent rim term. Mesh alpha is unrelated to this term.
             power, scale = mat.get('oras_rim', (1.8, .4))
+            if self.portrait:
+                scale = min(scale, .01)
             forward = self.transform((0, 0, 1), 'CAMERA', 'WORLD')
             facing = self.scalar('ABSOLUTE', self.math('DOT_PRODUCT', forward, self.normal))
             edge = self.scalar('SUBTRACT', 1, facing, clamp=True)
@@ -428,6 +477,11 @@ class Preview(shader.Graph):
                 rgb, alpha = (self.math('MULTIPLY', a, b) for a, b in zip((rgb, alpha), self.color(9, [1] * 4)))
         self.stage, self.row = 6, 0
         rgb = self.transfer(rgb)
+        if family == 'POKEMON' and 7 in self.channels:
+            # TEV has no source for a keyframed material emission colour.
+            # Add the authored glow to the lit surface in linear space.
+            glow, _ = self.color(7, [0, 0, 0, 1])
+            rgb = self.math('ADD', rgb, glow)
         emission = self.node('Emission', 'ORAS lit colour', (460, 490))
         self.put(emission.inputs[0], rgb)
         result = emission.outputs[0]

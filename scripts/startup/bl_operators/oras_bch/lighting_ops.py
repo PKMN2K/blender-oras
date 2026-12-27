@@ -36,6 +36,13 @@ def prepare(mat, obj):
     mat['oras_vertex_color'] = 'Color' in obj.data.color_attributes
     if retail.profile(mat) == 'POKEMON':
         mat['oras_rest_normal'] = 'ORAS_Rest' in obj.data.attributes
+        mat['oras_bind_normal'] = (not mat['oras_rest_normal'] and
+                                   'BindNormal' in obj.data.attributes and
+                                   obj.data.attributes['BindNormal'].data_type == 'FLOAT_VECTOR')
+        mat['oras_portrait_contact'] = (
+            mat['oras_bind_normal'] and role(mat.get('oras_name', mat.name)) == 'body' and
+            all(name in obj.data.attributes and obj.data.attributes[name].data_type == 'FLOAT'
+                for name in ('Visibility', 'Belly')))
 
 
 def materials(data):
@@ -73,6 +80,27 @@ def closest(mat, choices):
                 role(name) == role(spec.name), role(spec.name) == 'body')
 
     return max(choices, key=score)
+
+
+def portrait_shadows(targets, matches):
+    """Share only the shadow curve of matching skin and facial patches on the same rig."""
+    def group(mat):
+        rig, obj = targets[mat]
+        return rig or obj, matches[mat][0], mat.get('oras_tev')
+
+    skin = {}
+    for mat, (_, spec) in matches.items():
+        name = mat.get('oras_name', mat.name).lower()
+        if ('body' in name and mat.get('oras_shader') == '1@PokePack' and
+                mat.get('oras_tev') and spec.reflection[0]):
+            skin.setdefault(group(mat), spec.reflection[0])
+    for mat in matches:
+        if 'oras_portrait_shadow' in mat:
+            del mat['oras_portrait_shadow']
+        if (mat.get('oras_shader') == '1@PokePack' and
+                role(mat.get('oras_name', mat.name)) in ('eye', 'mouth', 'face') and
+                group(mat) in skin):
+            mat['oras_portrait_shadow'] = json.dumps(skin[group(mat)], separators=(',', ':'))
 
 
 def load_reference(path, targets, index=0):
@@ -131,11 +159,15 @@ class WM_OT_oras_light_reference(Operator, ImportHelper):
             self.report({'WARNING'}, "No missing tables matched. Select a compatible model or enable Replace existing tables")
             return {'CANCELLED'}
         warnings = set()
+        portrait_shadows(targets, matches)
         for mat, (model, spec) in matches.items():
             prepare(mat, targets[mat][1])
             retail.assign_table(mat, spec.reflection)
-            if spec.rim:
+            if spec.rim and ('oras_rim' not in mat or mat.get('oras_borrowed_rim')):
                 mat['oras_rim'] = spec.rim
+                mat['oras_borrowed_rim'] = True
+            elif not spec.rim and mat.get('oras_borrowed_rim'):
+                del mat['oras_rim'], mat['oras_borrowed_rim']
             if not mat.get('oras_tev') and retail.profile(mat) == 'FIELD':
                 mat['oras_reference_tev'] = json.dumps(spec.tev)
                 mat['oras_reference_colors'] = json.dumps(spec.colors)
@@ -159,8 +191,11 @@ class WM_OT_oras_lighting(Operator):
         ('REMOVE', "Restore materials", "Remove the lighting layer on the selection"),
         ('DISPLAY', "Standard sRGB", "Use a neutral display transform in this scene"),
         ('RESET', "Restore display", "Revert the scene colour settings")], default='AUTO')
-    side: EnumProperty(name="Pokémon side", items=[
-        ('NEAR', "Near", "Player side"), ('FAR', "Far", "Opponent side")])
+    side: EnumProperty(name="Pokémon view", items=[
+        ('NEAR', "Near", "Player side"), ('FAR', "Far", "Opponent side"),
+        ('PORTRAIT', "Portrait", "Camera-relative key with soft highlights for inspecting custom models"),
+        ('AUTO', "Automatic", "Use portrait for custom PokePack materials without native lighting tables")],
+        default='AUTO')
 
     def execute(self, context):
         if self.mode in ('RESET', 'DISPLAY'):
@@ -178,6 +213,8 @@ class WM_OT_oras_lighting(Operator):
             mat['oras_retail_family'] = self.mode
             family = retail.profile(mat)
             if family == 'POKEMON':
+                mat['oras_pokemon_view'] = self.side
+            if family == 'POKEMON' and self.side in ('NEAR', 'FAR'):
                 x, y, z = retail.SUN
                 mat['oras_light_direction'] = (x, y if self.side == 'NEAR' else -y, z)
             elif 'oras_light_direction' in mat:
@@ -202,7 +239,10 @@ class VIEW3D_PT_oras_lighting(Panel):
     def draw(self, context):
         layout = self.layout
         layout.label(text="Material Preview or Rendered", icon='SHADING_RENDERED')
-        layout.operator('wm.oras_lighting', text="Apply to Selected ORAS Models").mode = 'AUTO'
+        op = layout.operator('wm.oras_lighting', text="Apply to Selected ORAS Models")
+        op.mode, op.side = 'AUTO', 'AUTO'
+        op = layout.operator('wm.oras_lighting', text="Pokémon portrait")
+        op.mode, op.side = 'POKEMON', 'PORTRAIT'
         for row in ((('POKEMON', 'Pokémon near'), ('POKEMON', 'Pokémon far')),
                     (('TRAINER', 'Battle trainer'), ('FIELD', 'Field character')),
                     (('PROP', 'Prop'), ('REMOVE', 'Restore materials'))):
@@ -216,6 +256,8 @@ class VIEW3D_PT_oras_lighting(Panel):
         mat = obj.active_material if obj and obj.type == 'MESH' else None
         if mat and mat.get('oras_retail'):
             layout.label(text=mat['oras_light_status'], icon='MATERIAL')
+            if retail.portrait(mat):
+                layout.label(text="Portrait • Camera space", icon='CAMERA_DATA')
             if mat.get('oras_light_reference'):
                 layout.label(text=mat['oras_light_reference'])
             key = mat.node_tree.nodes.get('ORAS Key')

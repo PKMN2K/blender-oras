@@ -1,4 +1,4 @@
-# Blender ORAS • 0.6.1
+# Blender ORAS • 0.6.2
 
 This unofficial Blender 4.5.17 LTS fork reads and writes Nintendo 3DS H3D resources and Gen 6 skeletal motions, facial texture animations and material tracks. The commands in **File → Import** and **File → Export** use Blender's built-in startup scripts. They run offline without a converter or SDK.
 
@@ -7,7 +7,7 @@ This unofficial Blender 4.5.17 LTS fork reads and writes Nintendo 3DS H3D resour
 ## Get started
 
 - **Windows distribution** — Extract the entire ZIP to a writable folder, start `blender.exe` and open a copy of your scene. The original Blender executable is bundled with the fork's startup files. An empty portable folder keeps settings local.
-- **Stock Blender 4.3 or 4.5** — In Edit → Preferences → Add-ons, open the menu at the upper right, choose Install from Disk and select `ORAS-IO-0.6.1.zip` intact. It replaces the previous ORAS extension under the same ID. Enable it if necessary. Choose only one installation method.
+- **Stock Blender 4.3 or 4.5** — In Edit → Preferences → Add-ons, open the menu at the upper right, choose Install from Disk and select `ORAS-IO-0.6.2.zip` intact. It replaces the previous ORAS extension under the same ID. Enable it if necessary. Choose only one installation method.
 - **Source** — Build the `oras-bch` branch using Blender's normal build steps. No additional CMake options are needed. For development, copy the two modified startup scripts and the `oras_bch` package into the matching 4.5.17 installation's `4.5/scripts/startup` directory, retaining the relative paths.
 
 ## Import Ultra Sun assets
@@ -154,6 +154,7 @@ The preview creates an emission output for the computed surface colour. Scene la
 
 | Control | Preview |
 |---|---|
+| Pokémon portrait | Inspect a custom model under a light that follows the camera. Highlights and rim lighting are subdued. This is an artistic preview. |
 | Pokémon near / far | Use the two directions measured in the opening battle. Standard PokePack materials decode object-space normal maps in game coordinates. Surfaces without a normal map use geometry normals. |
 | Battle trainer | Use the character light, material shadow and gloss curves and the projected highlight texture when present. |
 | Field character | Use the field colour sampler and the field lighting response. This keeps a projection placeholder out of the base colour. |
@@ -161,6 +162,10 @@ The preview creates an emission output for the computed surface colour. Scene la
 | Restore materials | Remove the lighting nodes and their drivers. Keep the reference data for reuse. |
 
 The panel shows the active material's lighting source. Adjust its **X**, **Y** and **Z** values to change the direction. Reapplying a preset resets the direction.
+
+New imports and **Apply to Selected ORAS Models** use portrait lighting for custom `1@PokePack` materials with estimated or borrowed lighting and Blender-authored UVs. Materials with their own tables retain the battle light. To inspect either battle position, use **Pokémon near** or **Pokémon far**. Reapply the preview to older scenes to rebuild the nodes. Keyframed Pokémon emission is added to the lit colour in linear space.
+
+Select the whole rig when loading a lighting reference. In portrait view, separate eye and mouth patches can share the body's shadow curve when their material stages and reference model match. Face animation and the original tables remain independent. On authored skins with a `BindNormal` vector attribute, the preview keeps the linked projections and uses that bind frame for normal maps. Portrait mode also reads paired `Visibility` and `Belly` float masks for contact shadows on these skins. An optional three-component material property `oras_portrait_direction` sets the default camera-space key for that surface.
 
 ### Preview texture precision
 

@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "oras_bch"
-version = "0.6.1"
+version = "0.6.2"
 name = "ORAS Model and Motion Import and Export"
 tagline = "Import ORAS, Ultra Sun and SMD assets and draw TrueType fonts"
 maintainer = "PKMN2K"
